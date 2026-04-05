@@ -19,7 +19,7 @@ pub async fn forward(req: Request) -> Result<Response, StatusCode> {
         .as_str();
 
     let sfgame_url = || format!("https://sfgame.net{uri}");
-    let playa_cdn_url = || format!("https://cdn.playa-games.com{uri}");
+    let playa_cdn_url = || format!("https://cdn.sfgame.net/{uri}");
 
     const INTERNAL_ERR: StatusCode = StatusCode::INTERNAL_SERVER_ERROR;
 
@@ -55,7 +55,8 @@ pub async fn forward(req: Request) -> Result<Response, StatusCode> {
                 INTERNAL_ERR
             })?;
         let fw = json.get_mut("frameworkUrl").ok_or(INTERNAL_ERR)?;
-        *fw = fw.split_once(".com").ok_or(INTERNAL_ERR)?.1.into();
+        log::warn!("{}", fw);
+        *fw = fw.split_once(".net").ok_or(INTERNAL_ERR)?.1.into();
         Ok(axum::Json(json).into_response())
     } else if uri.ends_with(".framework.js.gz") {
         let fixed_framework = get_text(playa_cdn_url())

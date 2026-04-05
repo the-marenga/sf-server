@@ -1557,53 +1557,30 @@ pub(crate) async fn poll(
     resp.add_val(800);
 
     resp.start_section("iadungeonsoulstones");
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(9);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1);
-    resp.add_val(-15);
-    resp.add_val(18);
-    resp.add_val(7);
-    resp.add_val(40);
-    resp.add_val(-20);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(24);
-    resp.add_val(18);
-    resp.add_val(10);
-    resp.add_val(20);
-    resp.add_val(31);
-    resp.add_val(1);
-    resp.add_val(0);
+    for _ in 0..18 {
+        resp.add_val(0);
+    }
+    for _ in (40..).take(3) {
+        resp.add_val(0);
+        resp.add_val(0);  // adv
+        resp.add_val(0);  // adv val
+        resp.add_val(0);  // dis
+        resp.add_val(0);  // dis val
+
+        resp.add_val(0);  // dis effect
+    }
 
     resp.start_section("iadungeontime");
     resp.add_val(3);
-    resp.add_val(1774630800);
+    resp.add_val(1774627200);
     resp.add_val(1775505600);
     resp.add_val(1775592000);
 
-    resp.start_section("iadungeon");
+
+    resp.start_section("iadungeon.iadungeonsave");
     resp.add_val(299715687);
-    resp.add_val(2);
-    resp.add_val(4074729);
+    resp.add_val(0);
+    resp.add_val(-547054);
     resp.add_val(4074729);
     resp.add_val(24939872);
     resp.add_val(0);
@@ -1616,14 +1593,14 @@ pub(crate) async fn poll(
     resp.add_val(0);
     resp.add_val(0);
     resp.add_val(0);
-    resp.add_val(12);
-    resp.add_val(0);
-    resp.add_val(25);
+    resp.add_val(101);
+    resp.add_val(1);
+    resp.add_val(32);
     resp.add_val(100);
-    resp.add_val(4);
-    resp.add_val(900);
-    resp.add_val(904);
-    resp.add_val(-5236);
+    resp.add_val(1);
+    resp.add_val(0);
+    resp.add_val(0);
+    resp.add_val(-5051);
     resp.add_val(0);
     resp.add_val(0);
     resp.add_val(0);
@@ -1659,7 +1636,7 @@ pub(crate) async fn poll(
     resp.add_val(0);
     resp.add_val(1);
     resp.add_val(5);
-    resp.add_val(1463932930);
+    resp.add_val(2622748810i64);
     resp.add_val(1);
 
     resp.start_section("iadungeonstatstotal");
@@ -1667,7 +1644,7 @@ pub(crate) async fn poll(
     resp.add_val(0);
     resp.add_val(6);
     resp.add_val(1);
-    resp.add_val(1463932930);
+    resp.add_val(2622748810i64);
     resp.add_val(0);
 
     resp.start_section("adventure");
@@ -1728,7 +1705,7 @@ pub(crate) async fn poll(
     resp.add_val(char.mount_end);
 
     for _ in AttributeType::iter() {
-        resp.add_val(10000);
+        resp.add_val(1);
     }
     // attribute_additions (aggregate from equipment)
     for _ in AttributeType::iter() {
@@ -1774,6 +1751,7 @@ pub(crate) async fn poll(
 
     resp.add_val(11); // total beer
     resp.add_val(char.tfa);     // alu
+
     resp.add_val(0);    // beer drunk
     resp.add_val(1);    // calendar collected
     resp.add_val(1774828801); // calendar next
@@ -1783,13 +1761,16 @@ pub(crate) async fn poll(
     resp.add_val(1);
     resp.add_val(0);
     resp.add_val(2463);         // ???
+
     resp.add_val(1386953147);   // acc creation time?
     resp.add_val(0);
     resp.add_val(0);
     resp.add_val(0);
     resp.add_val(1597743456);   // next free pet exp
     resp.add_val(1774762235);   // next dungeon fight
-    resp.add_val(0);
+
+    resp.add_val(in_seconds(-60 * 60 * 10));   // legendary dungeon death??
+
     resp.add_val(1);
     resp.add_val(0);
     resp.add_val(0);
