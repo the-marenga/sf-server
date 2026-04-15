@@ -1571,16 +1571,15 @@ pub(crate) async fn poll(
     }
 
     resp.start_section("iadungeontime");
-    resp.add_val(3);
+    resp.add_val(8);
     resp.add_val(1774627200);
     resp.add_val(1775505600);
     resp.add_val(1775592000);
 
-
     resp.start_section("iadungeon.iadungeonsave");
     resp.add_val(299715687);
-    resp.add_val(0);
-    resp.add_val(-547054);
+    resp.add_val(2);            // health?
+    resp.add_val(4074729);
     resp.add_val(4074729);
     resp.add_val(24939872);
     resp.add_val(0);
@@ -1593,31 +1592,33 @@ pub(crate) async fn poll(
     resp.add_val(0);
     resp.add_val(0);
     resp.add_val(0);
-    resp.add_val(101);
+    resp.add_val(10); // Stage
     resp.add_val(1);
     resp.add_val(32);
     resp.add_val(100);
-    resp.add_val(1);
-    resp.add_val(0);
+
+    resp.add_val(318);
+    resp.add_val(1017);
+
     resp.add_val(0);
     resp.add_val(-5051);
     resp.add_val(0);
     resp.add_val(0);
+    resp.add_val(2);
+    resp.add_val(10);
+    resp.add_val(0);
+    resp.add_val(0);
+    resp.add_val(0);
+    resp.add_val(0); // 30
     resp.add_val(0);
     resp.add_val(0);
     resp.add_val(0);
     resp.add_val(0);
+    resp.add_val(0); // keys
     resp.add_val(0);
     resp.add_val(0);
     resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
+    resp.add_val(90);
     resp.add_val(0);
     resp.add_val(0);
     resp.add_val(0);
