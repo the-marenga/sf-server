@@ -1,5 +1,3 @@
-use serde::{Deserialize, Serialize};
-
 pub const MAX_CLASS: i64 = 13;
 pub const MAX_RACE: i64 = 8;
 pub const MAX_GENDER: i64 = 2;
@@ -20,7 +18,7 @@ pub const DEFAULT_QUEST_SILVER: i64 = 100;
 pub const DEFAULT_QUEST_MUSHROOMS: i64 = 1;
 pub const EXPEDITION_DURATIONS_MIN: [i64; 4] = [5, 10, 15, 20];
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Portrait {
     pub mouth: i32,
     pub hair: i32,

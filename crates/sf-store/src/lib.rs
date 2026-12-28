@@ -3,7 +3,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use rand::{Rng, distributions::Alphanumeric};
+use rand::{RngExt, distr::Alphanumeric};
 use sf_domain::{
     ActiveExpeditionData, ActivityData, CharacterData, ExpeditionData,
     ItemInstanceData, PollSnapshot, Portrait, PortraitData, QuestData, Session,
@@ -82,24 +82,24 @@ struct QuestOffer {
 }
 
 fn roll_quest_offer(level: i64) -> QuestOffer {
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     let monster = sf_data::QUEST_MONSTERS
-        [rng.gen_range(0..sf_data::QUEST_MONSTERS.len())];
+        [rng.random_range(0..sf_data::QUEST_MONSTERS.len())];
     let location = sf_data::QUEST_LOCATIONS
-        [rng.gen_range(0..sf_data::QUEST_LOCATIONS.len())];
-    let base_len =
-        sf_data::QUEST_LENGTHS[rng.gen_range(0..sf_data::QUEST_LENGTHS.len())];
+        [rng.random_range(0..sf_data::QUEST_LOCATIONS.len())];
+    let base_len = sf_data::QUEST_LENGTHS
+        [rng.random_range(0..sf_data::QUEST_LENGTHS.len())];
     let templates = sf_data::item_templates_for_level(level);
     let item = templates
-        .get(rng.gen_range(0..templates.len().max(1)))
+        .get(rng.random_range(0..templates.len().max(1)))
         .map(|t| t.id);
     QuestOffer {
         monster,
         location,
         length: base_len + (level - 1).max(0) * 5,
-        xp: 80 + level * 40 + rng.gen_range(0..20),
-        silver: 80 + level * 30 + rng.gen_range(0..20),
-        mushrooms: i64::from(rng.gen_bool(0.2)),
+        xp: 80 + level * 40 + rng.random_range(0..20),
+        silver: 80 + level * 30 + rng.random_range(0..20),
+        mushrooms: i64::from(rng.random_bool(0.2)),
         item,
     }
 }
@@ -132,7 +132,7 @@ fn now_unix() -> i64 {
 }
 
 fn random_string(len: usize) -> String {
-    rand::thread_rng()
+    rand::rng()
         .sample_iter(&Alphanumeric)
         .take(len)
         .map(char::from)
@@ -153,7 +153,7 @@ pub fn random_crypto_id() -> String {
 
 pub fn random_expedition_duration() -> i64 {
     let choices = [5, 10, 15, 20];
-    let idx = rand::thread_rng().gen_range(0..choices.len());
+    let idx = rand::rng().random_range(0..choices.len());
     choices[idx] * 60
 }
 
