@@ -1,0 +1,27 @@
+CREATE TABLE character_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    container TEXT NOT NULL CHECK(container IN ('bag', 'equipment')),
+    slot INTEGER NOT NULL,
+    item_type INTEGER NOT NULL DEFAULT 0,
+    gem_type INTEGER NOT NULL DEFAULT 0,
+    enchantment INTEGER NOT NULL DEFAULT 0,
+    model_id INTEGER NOT NULL DEFAULT 0,
+    effect_value INTEGER NOT NULL DEFAULT 0,
+    value1 INTEGER NOT NULL DEFAULT 0,
+    value2 INTEGER NOT NULL DEFAULT 0,
+    atr_typ1 INTEGER NOT NULL DEFAULT 0,
+    atr_val1 INTEGER NOT NULL DEFAULT 0,
+    atr_typ2 INTEGER NOT NULL DEFAULT 0,
+    atr_val2 INTEGER NOT NULL DEFAULT 0,
+    atr_typ3 INTEGER NOT NULL DEFAULT 0,
+    atr_val3 INTEGER NOT NULL DEFAULT 0,
+    silver INTEGER NOT NULL DEFAULT 0,
+    mushrooms INTEGER NOT NULL DEFAULT 0,
+    upgrade_count INTEGER NOT NULL DEFAULT 0,
+    gem_power INTEGER NOT NULL DEFAULT 0,
+    quality INTEGER NOT NULL DEFAULT 0,
+    is_washed INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(character_id, container, slot)
+);
+CREATE INDEX character_items_character ON character_items(character_id);

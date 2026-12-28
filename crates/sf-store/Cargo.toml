@@ -1,0 +1,16 @@
+[package]
+name = "sf-store"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rand.workspace = true
+serde_json.workspace = true
+sf-data = { path = "../sf-data" }
+sf-domain = { path = "../sf-domain" }
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,148 @@
+// Versioned protocol defaults for client 32.700 / protocol 2026.
+// Generated from the official capture and kept in declaration order.
+pub const STATIC_SECTIONS: &[(&str, &str)] = &[
+    ("messagelist.r", ";"),
+    ("combatloglist.s", ";"),
+    ("friendlist.r", ";"),
+    (
+        "languagecodelist.r",
+        "ru,20;fi,8;ar,1;tr,23;nl,16;  ,0;ja,14;it,13;sk,21;fr,9;ko,15;pl,17;cs,2;el,5;da,3;en,6;hr,10;de,4;zh,24;sv,22;hu,11;pt,12;es,7;pt-br,18;ro,19;",
+    ),
+    ("maxpetlevel", "100"),
+    (
+        "calenderinfo",
+        "24/1/26/1/17/5/28/1/7/1/13/1/7/2/3/1/8/1/23/1/8/2/5/1/1/1/2/1/7/3/2/2/3/2/6/1/3/3/21/1",
+    ),
+    ("attbonus1(3)", "0/0/0/0"),
+    ("attbonus2(3)", "0/0/0/0"),
+    ("attbonus3(3)", "0/0/0/0"),
+    ("attbonus4(3)", "0/0/0/0"),
+    ("attbonus5(3)", "0/0/0/0"),
+    ("stoneperhournextlevel", "50"),
+    ("woodperhournextlevel", "150"),
+    ("inboxcapacity", "100"),
+    ("skipvideo", "0"),
+    ("fortresspricereroll", "18"),
+    (
+        "fortressprice.fortressPrice(13)",
+        "900/1000/0/0/900/500/35/12/900/200/0/0/900/300/22/0/900/1500/50/17/900/700/7/9/900/500/41/7/900/400/20/14/900/600/61/20/900/2500/40/13/900/400/25/8/900/15000/30/13/0/0/0/0",
+    ),
+    (
+        "unitprice.fortressPrice(3)", "600/0/15/5/600/0/11/6/300/0/19/3/",
+    ),
+    (
+        "upgradeprice.upgradePrice(3)", "28/270/210/28/720/60/28/360/180/",
+    ),
+    ("unitlevel(4)", "5/25/25/25/"),
+    ("petsdefensetype", "2"),
+    ("singleportalenemylevel", "0"),
+    ("wagesperhour", "10"),
+    ("dragongoldbonus", "30"),
+    ("maxupgradelevel", "20"),
+    ("cidstring", "no_cid"),
+    (
+        "achievement(284)",
+        "0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/",
+    ),
+    (
+        "scrapbook.r",
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+    ),
+    ("smith", "5/0"),
+    ("owntowerlevel", "0"),
+    ("webshopid", "Q7tGCJhe$r464"),
+    (
+        "dailytasklist",
+        "0/127/0/1/1/15/0/5/3/131/0/5/2/130/0/1/3/4/0/5/2/3/0/10/2/14/0/3/1/1/0/1/2/67/0/1/1/119/0/1/2/120/0/1/1/117/0/10/3/118/0/1/1",
+    ),
+    ("eventtasklist", "57/0/10/1/76/0/10/1/75/0/10/1/77/0/10/1"),
+    (
+        "dailytaskrewardpreview",
+        "0/1/1/24/133/0/10/1/24/133/0/20/2/4/400/3/10",
+    ),
+    (
+        "eventtaskrewardpreview", "0/1/1/26/50/0/2/1/4/800/0/3/2/4/200/28/1",
+    ),
+    ("eventtaskinfo", "1798416000/1798761599/7"),
+    ("unlockfeature", ""),
+    (
+        "dungeonlevel(27)",
+        "0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0",
+    ),
+    (
+        "shadowlevel(21)", "0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0",
+    ),
+    (
+        "dungeonprogresslight(37)",
+        "-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/0/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1",
+    ),
+    (
+        "dungeonprogressshadow(37)",
+        "-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/0/0/-1/-1/-1/-1/-1",
+    ),
+    (
+        "dungeonenemieslight(6)",
+        "400/15/2/401/15/2/402/15/2/550/18/0/551/18/0/552/18/0/",
+    ),
+    (
+        "currentdungeonenemieslight(2)", "400/15/200/1/0/4/550/18/200/1/0/4/",
+    ),
+    ("dungeonenemiesshadow(0)", ""),
+    ("currentdungeonenemiesshadow(0)", ""),
+    ("portalprogress(3)", "0/0/0"),
+    ("expeditionevent", "1798417164/1798424364/1/1798424364"),
+    ("mailinvoice", ""),
+    ("toiletstate", "100/0/1"),
+    (
+        "ownplayersaveequipment",
+        "0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/",
+    ),
+    (
+        "backpack",
+        "0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/",
+    ),
+    ("iadungeontime", "8/1774627200/1775505600/1775592000"),
+    ("arena", "1774760391/0/346900/24475/303528/1/0"),
+    ("dice", "0/10"),
+    ("dicestatus", "0/0/0/0/0"),
+    ("dicegamereset", "1"),
+    ("wheelsactive", "2/0/0/0/1798420764/3/0/0/0"),
+    ("wheelsresource", "3/53/0"),
+    ("arcanetoilet", "0/0/0/60"),
+    ("charactergroup", "0/0/0/0/0/0/0/0"),
+    ("subscriptionstatus", ""),
+    (
+        "newslist.r",
+        "0,Join the Official New Shakes $+ Fidget Discord!,1795518000,news_producersnote_icon.png,1;0,Monthly Event News - December,1796204700,news_calendar_icon.png,1;0,Winter Wonderland Early End,1797937200,news_calendar_icon.png,1;",
+    ),
+    ("systemmessagelist.r", ""),
+    ("subscriptionexpiredlist.r", ""),
+    ("receiptlist.r", ""),
+    (
+        "witchshop",
+        "1798416000/1798062782/-1/-1/9/5/51/1796489108/9/91/1797700219/6/61/1797060686/8/81/1796156195/10/101/1795909125/3/31/1798062783/4/41/1796732118/7/71/1797366114/1/11/1797847615/9/0/1/100",
+    ),
+    ("itemlevelshop", "4"),
+    ("ownequipmentaveragelevel", "0"),
+    (
+        "questofferitems",
+        "0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/10/0/0/1/0/0/0/4/0/0/3/0/0/18/0/0/0/2/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/",
+    ),
+    (
+        "storeitemsshakes",
+        "1/0/0/1/0/1/7/3/0/0/2/0/0/69/0/0/0/1/0/1/0/0/1/0/3/9/5/0/0/3/0/0/130/0/0/0/2/0/3/0/0/2/0/56/0/4/0/0/6/0/0/129/1/0/0/4/0/5/0/0/1/0/13/0/4/0/0/2/0/0/81/0/0/0/1/0/1/0/0/1/0/5/7/4/0/0/3/0/0/120/0/0/0/2/0/7/0/0/1/0/25/0/1/0/0/3/0/0/125/0/0/0/2/0/",
+    ),
+    (
+        "storeitemsfidget",
+        "8/0/0/5/0/0/0/4/1/0/5/5/0/92/1/0/0/5/0/8/0/0/4/0/0/0/3/0/0/6/0/0/75/1/0/0/4/0/9/0/0/5/0/0/0/5/0/0/2/0/0/50/0/0/0/1/0/8/0/0/1/0/0/0/5/0/0/3/0/0/75/0/0/0/2/0/8/0/0/7/0/0/0/1/0/0/2/0/0/50/0/0/0/1/0/8/0/0/10/0/0/0/3/0/0/6/0/0/75/1/0/0/4/0/",
+    ),
+    ("deedshelves(1)", "1"),
+    ("tutorial_game_entry", "1"),
+    ("expeditionrerollcosts", "26/5"),
+    ("sfhomeid", "Q7tGCJhe$r464"),
+    (
+        "deedsandtitlesplayersave",
+        "7/320/3254/16/6/1/0/0/0/1/94/0/118/0/119/0/0/0/0/0/0/0",
+    ),
+    ("fortressunits", "0/0/0/0/0/0/0/0/0/0/0/0/0/0/0"),
+];

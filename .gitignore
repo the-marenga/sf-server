@@ -2,5 +2,8 @@
 .DS_Store
 *.db
 *.db-*
-items
-values
+/data
+/certs
+*.har
+/items
+/values

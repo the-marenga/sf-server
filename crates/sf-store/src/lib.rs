@@ -1,0 +1,1291 @@
+use std::{
+    path::Path,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use rand::{Rng, distributions::Alphanumeric};
+use sf_domain::{
+    ActiveExpeditionData, ActivityData, CharacterData, ExpeditionData,
+    ItemInstanceData, PollSnapshot, Portrait, PortraitData, QuestData, Session,
+    SettingsData, TavernData,
+};
+use sqlx::{
+    Row, SqlitePool,
+    sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
+};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum StoreError {
+    #[error(transparent)]
+    Db(#[from] sqlx::Error),
+    #[error(transparent)]
+    Migrate(#[from] sqlx::migrate::MigrateError),
+    #[error("character exists")]
+    CharacterExists,
+    #[error("not found")]
+    NotFound,
+    #[error("need more gold")]
+    NotEnoughMoney,
+    #[error("still busy")]
+    StillBusy,
+}
+
+#[derive(Debug, Clone)]
+pub struct Store {
+    pool: SqlitePool,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewCharacter {
+    pub world_id: i64,
+    pub name: String,
+    pub mail: String,
+    pub pw_hash: String,
+    pub class: i64,
+    pub race: i64,
+    pub gender: i64,
+    pub crypto_key: String,
+    pub portrait: Portrait,
+}
+
+#[derive(Debug, Clone)]
+pub struct LoginRecord {
+    pub id: i64,
+    pub world_id: i64,
+    pub name: String,
+    pub pw_hash: String,
+    pub crypto_key: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct FinishQuestResult {
+    pub silver: i64,
+    pub mushrooms: i64,
+    pub xp: i64,
+    pub honor: i64,
+    pub location: i64,
+    pub monster: i64,
+    pub level: i64,
+    pub experience: i64,
+    pub item_template_id: Option<i64>,
+}
+
+struct QuestOffer {
+    monster: i64,
+    location: i64,
+    length: i64,
+    xp: i64,
+    silver: i64,
+    mushrooms: i64,
+    item: Option<i64>,
+}
+
+fn roll_quest_offer(level: i64) -> QuestOffer {
+    let mut rng = rand::thread_rng();
+    let monster = sf_data::QUEST_MONSTERS
+        [rng.gen_range(0..sf_data::QUEST_MONSTERS.len())];
+    let location = sf_data::QUEST_LOCATIONS
+        [rng.gen_range(0..sf_data::QUEST_LOCATIONS.len())];
+    let base_len =
+        sf_data::QUEST_LENGTHS[rng.gen_range(0..sf_data::QUEST_LENGTHS.len())];
+    let templates = sf_data::item_templates_for_level(level);
+    let item = templates
+        .get(rng.gen_range(0..templates.len().max(1)))
+        .map(|t| t.id);
+    QuestOffer {
+        monster,
+        location,
+        length: base_len + (level - 1).max(0) * 5,
+        xp: 80 + level * 40 + rng.gen_range(0..20),
+        silver: 80 + level * 30 + rng.gen_range(0..20),
+        mushrooms: i64::from(rng.gen_bool(0.2)),
+        item,
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct HofEntry {
+    pub rank: i64,
+    pub name: String,
+    pub guild: String,
+    pub level: i64,
+    pub honor: i64,
+    pub class: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct GroupHofEntry {
+    pub rank: i64,
+    pub name: String,
+    pub leader: String,
+    pub member_count: i64,
+    pub honor: i64,
+    pub attacking: bool,
+}
+
+fn now_unix() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+fn random_string(len: usize) -> String {
+    rand::thread_rng()
+        .sample_iter(&Alphanumeric)
+        .take(len)
+        .map(char::from)
+        .collect()
+}
+
+pub fn random_crypto_key() -> String {
+    random_string(16)
+}
+
+pub fn random_session_token() -> String {
+    random_string(32)
+}
+
+pub fn random_crypto_id() -> String {
+    format!("0-{}", random_string(14))
+}
+
+pub fn random_expedition_duration() -> i64 {
+    let choices = [5, 10, 15, 20];
+    let idx = rand::thread_rng().gen_range(0..choices.len());
+    choices[idx] * 60
+}
+
+impl Store {
+    pub async fn connect(path: impl AsRef<Path>) -> Result<Self, StoreError> {
+        let path = path.as_ref();
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let options = SqliteConnectOptions::new()
+            .filename(path)
+            .create_if_missing(true)
+            .foreign_keys(true)
+            .journal_mode(SqliteJournalMode::Wal)
+            .busy_timeout(Duration::from_secs(5));
+        let pool = SqlitePoolOptions::new()
+            .max_connections(8)
+            .connect_with(options)
+            .await?;
+        sqlx::migrate!("./migrations").run(&pool).await?;
+        Ok(Self { pool })
+    }
+
+    pub fn pool(&self) -> &SqlitePool {
+        &self.pool
+    }
+
+    pub async fn ensure_world(
+        &self,
+        ident: &str,
+        name: &str,
+    ) -> Result<i64, StoreError> {
+        if let Some(id) = sqlx::query_scalar::<_, i64>(
+            "SELECT id FROM worlds WHERE ident = ?",
+        )
+        .bind(ident)
+        .fetch_optional(&self.pool)
+        .await?
+        {
+            return Ok(id);
+        }
+        let id = sqlx::query_scalar::<_, i64>(
+            "INSERT INTO worlds (ident, name) VALUES (?, ?) RETURNING id",
+        )
+        .bind(ident)
+        .bind(name)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(id)
+    }
+
+    pub async fn name_exists(
+        &self,
+        world_id: i64,
+        name: &str,
+    ) -> Result<bool, StoreError> {
+        let count = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM characters WHERE world_id = ? AND lower(name) = lower(?)",
+        )
+        .bind(world_id)
+        .bind(name)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(count > 0)
+    }
+
+    pub async fn create_character(
+        &self,
+        input: NewCharacter,
+    ) -> Result<(), StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let exists = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM characters WHERE world_id = ? AND lower(name) = lower(?)",
+        )
+        .bind(input.world_id)
+        .bind(&input.name)
+        .fetch_one(&mut *tx)
+        .await?;
+        if exists > 0 {
+            return Err(StoreError::CharacterExists);
+        }
+        let created_at = now_unix();
+        let id = sqlx::query_scalar::<_, i64>(
+            "INSERT INTO characters
+             (world_id, name, mail, pw_hash, class, race, gender, crypto_key, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        )
+        .bind(input.world_id)
+        .bind(&input.name)
+        .bind(&input.mail)
+        .bind(&input.pw_hash)
+        .bind(input.class)
+        .bind(input.race)
+        .bind(input.gender)
+        .bind(&input.crypto_key)
+        .bind(created_at)
+        .fetch_one(&mut *tx)
+        .await?;
+
+        sqlx::query(
+            "INSERT INTO character_attributes
+             (character_id, strength, dexterity, intelligence, stamina, luck)
+             VALUES (?, 3, 6, 8, 2, 4)",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+
+        sqlx::query(
+            "INSERT INTO portraits
+             (character_id, mouth, hair, brows, eyes, beards, nose, ears, extra, horns)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(input.portrait.mouth)
+        .bind(input.portrait.hair)
+        .bind(input.portrait.eyebrows)
+        .bind(input.portrait.eyes)
+        .bind(input.portrait.beard)
+        .bind(input.portrait.nose)
+        .bind(input.portrait.ears)
+        .bind(input.portrait.extra)
+        .bind(input.portrait.horns)
+        .execute(&mut *tx)
+        .await?;
+
+        sqlx::query("INSERT INTO activities (character_id) VALUES (?)")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+
+        let mut quest_ids = [0i64; 3];
+        for (idx, slot) in (1..=3).enumerate() {
+            let offer = roll_quest_offer(1);
+            quest_ids[idx] = sqlx::query_scalar::<_, i64>(
+                "INSERT INTO quests
+                 (character_id, slot, flavor1, flavor2, monster, location, length, xp, silver, mushrooms, item)
+                 VALUES (?, ?, 1, 1, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            )
+            .bind(id)
+            .bind(slot)
+            .bind(offer.monster)
+            .bind(offer.location)
+            .bind(offer.length)
+            .bind(offer.xp)
+            .bind(offer.silver)
+            .bind(offer.mushrooms)
+            .bind(offer.item)
+            .fetch_one(&mut *tx)
+            .await?;
+        }
+
+        sqlx::query(
+            "INSERT INTO taverns
+             (character_id, quest1, quest2, quest3, tfa, beer_drunk, quicksand, dice_games_remaining)
+             VALUES (?, ?, ?, ?, 6000, 0, 60, 10)",
+        )
+        .bind(id)
+        .bind(quest_ids[0])
+        .bind(quest_ids[1])
+        .bind(quest_ids[2])
+        .execute(&mut *tx)
+        .await?;
+
+        for _ in 0..2 {
+            sqlx::query(
+                "INSERT INTO expeditions
+                 (character_id, target, alu_sec, location_1, location_2)
+                 VALUES (?, 93, ?, 1, 2)",
+            )
+            .bind(id)
+            .bind(random_expedition_duration())
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        sqlx::query("INSERT INTO settings (character_id) VALUES (?)")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn find_login(
+        &self,
+        world_id: i64,
+        name: &str,
+    ) -> Result<Option<LoginRecord>, StoreError> {
+        let row = sqlx::query(
+            "SELECT id, world_id, name, pw_hash, crypto_key
+             FROM characters
+             WHERE world_id = ? AND lower(name) = lower(?)",
+        )
+        .bind(world_id)
+        .bind(name)
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        Ok(Some(LoginRecord {
+            id: row.try_get("id")?,
+            world_id: row.try_get("world_id")?,
+            name: row.try_get("name")?,
+            pw_hash: row.try_get("pw_hash")?,
+            crypto_key: row.try_get("crypto_key")?,
+        }))
+    }
+
+    pub async fn create_session(
+        &self,
+        record: &LoginRecord,
+    ) -> Result<Session, StoreError> {
+        let now = now_unix();
+        let expires_at = now + 60 * 60 * 24 * 30;
+        for _ in 0..8 {
+            let session_id = random_session_token();
+            let crypto_id = random_crypto_id();
+            let result = sqlx::query(
+                "INSERT INTO sessions
+                 (world_id, character_id, session_id, crypto_id, login_count, created_at, expires_at)
+                 VALUES (?, ?, ?, ?, 1, ?, ?)",
+            )
+            .bind(record.world_id)
+            .bind(record.id)
+            .bind(&session_id)
+            .bind(&crypto_id)
+            .bind(now)
+            .bind(expires_at)
+            .execute(&self.pool)
+            .await;
+            match result {
+                Ok(_) => {
+                    return Ok(Session {
+                        player_id: record.id,
+                        world_id: record.world_id,
+                        session_id,
+                        crypto_id,
+                        crypto_key: record.crypto_key.clone(),
+                        login_count: 1,
+                    });
+                }
+                Err(_) => continue,
+            }
+        }
+        Err(StoreError::Db(sqlx::Error::Protocol(
+            "failed to allocate unique session".into(),
+        )))
+    }
+
+    pub async fn session_by_crypto_id(
+        &self,
+        world_id: i64,
+        crypto_id: &str,
+    ) -> Result<Option<Session>, StoreError> {
+        let row = sqlx::query(
+            "SELECT s.character_id, s.world_id, s.session_id, s.crypto_id,
+                    s.login_count, s.expires_at, c.crypto_key
+             FROM sessions s
+             JOIN characters c ON c.id = s.character_id
+             WHERE s.world_id = ? AND s.crypto_id = ?",
+        )
+        .bind(world_id)
+        .bind(crypto_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let expires_at: i64 = row.try_get("expires_at")?;
+        if expires_at < now_unix() {
+            return Ok(None);
+        }
+        Ok(Some(Session {
+            player_id: row.try_get("character_id")?,
+            world_id: row.try_get("world_id")?,
+            session_id: row.try_get("session_id")?,
+            crypto_id: row.try_get("crypto_id")?,
+            crypto_key: row.try_get("crypto_key")?,
+            login_count: row.try_get("login_count")?,
+        }))
+    }
+
+    pub async fn delete_character(&self, id: i64) -> Result<(), StoreError> {
+        sqlx::query("DELETE FROM characters WHERE id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn load_poll_snapshot(
+        &self,
+        character_id: i64,
+    ) -> Result<PollSnapshot, StoreError> {
+        let row = sqlx::query(
+            "SELECT c.id, c.name, c.mail, c.class, c.race, c.gender, c.level,
+                    c.experience, c.honor, c.silver, c.mushrooms, c.description,
+                    c.mount, c.mount_end, c.tutorial_status, c.created_at,
+                    p.mouth, p.hair, p.brows, p.eyes, p.beards, p.nose, p.ears, p.extra, p.horns, p.influencer,
+                    at.strength, at.dexterity, at.intelligence, at.stamina, at.luck,
+                    at.bought_strength, at.bought_dexterity, at.bought_intelligence,
+                    at.bought_stamina, at.bought_luck,
+                    act.typ AS act_typ, act.sub_type AS act_sub_type, act.started AS act_started,
+                    act.busy_until AS act_busy_until,
+                    t.tfa, t.beer_drunk, t.quicksand, t.dice_games_remaining, t.dice_next_free,
+                    q1.flavor1 AS q1_f1, q1.flavor2 AS q1_f2, q1.monster AS q1_monster,
+                    q1.location AS q1_location, q1.length AS q1_length, q1.xp AS q1_xp,
+                    q1.silver AS q1_silver, q1.mushrooms AS q1_mushrooms, q1.item AS q1_item,
+                    q2.flavor1 AS q2_f1, q2.flavor2 AS q2_f2, q2.monster AS q2_monster,
+                    q2.location AS q2_location, q2.length AS q2_length, q2.xp AS q2_xp,
+                    q2.silver AS q2_silver, q2.mushrooms AS q2_mushrooms, q2.item AS q2_item,
+                    q3.flavor1 AS q3_f1, q3.flavor2 AS q3_f2, q3.monster AS q3_monster,
+                    q3.location AS q3_location, q3.length AS q3_length, q3.xp AS q3_xp,
+                    q3.silver AS q3_silver, q3.mushrooms AS q3_mushrooms, q3.item AS q3_item,
+                    st.lang, st.quest_pref,
+                    COALESCE((SELECT json_group_array(json_object(
+                        'target', e.target, 'alu_sec', e.alu_sec,
+                        'location_1', e.location_1, 'location_2', e.location_2))
+                        FROM expeditions e WHERE e.character_id = c.id), '[]') AS expeditions_json,
+                    ae.target AS ae_target, ae.target_current AS ae_target_current,
+                    ae.target_amount AS ae_target_amount, ae.item1 AS ae_item1,
+                    ae.item2 AS ae_item2, ae.item3 AS ae_item3, ae.item4 AS ae_item4,
+                    ae.current_floor AS ae_current_floor, ae.heroism AS ae_heroism,
+                    ae.floor_stage AS ae_floor_stage, ae.encounter1 AS ae_encounter1,
+                    ae.encounter2 AS ae_encounter2, ae.encounter3 AS ae_encounter3,
+                    ae.encounter4 AS ae_encounter4, ae.boss_id AS ae_boss_id,
+                    ae.reward1_type AS ae_r1t, ae.reward1_amount AS ae_r1a,
+                    ae.reward2_type AS ae_r2t, ae.reward2_amount AS ae_r2a,
+                    ae.reward3_type AS ae_r3t, ae.reward3_amount AS ae_r3a,
+                    (SELECT COUNT(*) FROM characters x
+                     WHERE x.world_id = c.world_id
+                       AND (x.honor > c.honor OR (x.honor = c.honor AND x.id <= c.id))) AS rank,
+                    (SELECT COUNT(*) FROM characters x WHERE x.world_id = c.world_id) AS max_rank,
+                    COALESCE((SELECT json_group_array(json_object(
+                        'id', ci.id, 'container', ci.container, 'slot', ci.slot,
+                        'item_type', ci.item_type, 'gem_type', ci.gem_type,
+                        'enchantment', ci.enchantment, 'model_id', ci.model_id,
+                        'effect_value', ci.effect_value, 'value1', ci.value1, 'value2', ci.value2,
+                        'atr_typ1', ci.atr_typ1, 'atr_val1', ci.atr_val1,
+                        'atr_typ2', ci.atr_typ2, 'atr_val2', ci.atr_val2,
+                        'atr_typ3', ci.atr_typ3, 'atr_val3', ci.atr_val3,
+                        'silver', ci.silver, 'mushrooms', ci.mushrooms,
+                        'upgrade_count', ci.upgrade_count, 'gem_power', ci.gem_power,
+                        'quality', ci.quality, 'is_washed', ci.is_washed))
+                        FROM character_items ci WHERE ci.character_id = c.id), '[]') AS items_json
+             FROM characters c
+             JOIN portraits p ON p.character_id = c.id
+             JOIN character_attributes at ON at.character_id = c.id
+             JOIN activities act ON act.character_id = c.id
+             JOIN taverns t ON t.character_id = c.id
+             JOIN quests q1 ON q1.id = t.quest1
+             JOIN quests q2 ON q2.id = t.quest2
+             JOIN quests q3 ON q3.id = t.quest3
+             JOIN settings st ON st.character_id = c.id
+             LEFT JOIN active_expeditions ae ON ae.character_id = c.id
+             WHERE c.id = ?",
+        )
+        .bind(character_id)
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(StoreError::NotFound)?;
+
+        let get =
+            |name: &str| -> Result<i64, StoreError> { Ok(row.try_get(name)?) };
+        let quest = |prefix: &str| -> Result<QuestData, StoreError> {
+            Ok(QuestData {
+                flavor1: get(&format!("{prefix}_f1"))?,
+                flavor2: get(&format!("{prefix}_f2"))?,
+                monster: get(&format!("{prefix}_monster"))?,
+                location: get(&format!("{prefix}_location"))?,
+                length: get(&format!("{prefix}_length"))?,
+                xp: get(&format!("{prefix}_xp"))?,
+                silver: get(&format!("{prefix}_silver"))?,
+                mushrooms: get(&format!("{prefix}_mushrooms"))?,
+                item: {
+                    let col = format!("{prefix}_item");
+                    row.try_get::<Option<i64>, _>(col.as_str())?
+                },
+            })
+        };
+
+        let exp_json: String = row.try_get("expeditions_json")?;
+        let mut expeditions = Vec::new();
+        if let Ok(values) = serde_json::from_str::<serde_json::Value>(&exp_json)
+            && let Some(arr) = values.as_array()
+        {
+            for item in arr {
+                expeditions.push(ExpeditionData {
+                    target: item
+                        .get("target")
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0),
+                    alu_sec: item
+                        .get("alu_sec")
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0),
+                    location_1: item
+                        .get("location_1")
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0),
+                    location_2: item
+                        .get("location_2")
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0),
+                });
+            }
+        }
+
+        let active_target: Option<i64> = row.try_get("ae_target")?;
+        let active_expedition =
+            active_target.map(|target| ActiveExpeditionData {
+                current_floor: row.try_get("ae_current_floor").unwrap_or(1),
+                floor_stage: row.try_get("ae_floor_stage").unwrap_or(1),
+                target,
+                target_current: row.try_get("ae_target_current").unwrap_or(0),
+                target_amount: row.try_get("ae_target_amount").unwrap_or(0),
+                item1: row.try_get("ae_item1").unwrap_or(None),
+                item2: row.try_get("ae_item2").unwrap_or(None),
+                item3: row.try_get("ae_item3").unwrap_or(None),
+                item4: row.try_get("ae_item4").unwrap_or(None),
+                heroism: row.try_get("ae_heroism").unwrap_or(0),
+                boss_id: row.try_get("ae_boss_id").unwrap_or(100),
+                encounter1: row.try_get("ae_encounter1").unwrap_or(0),
+                encounter2: row.try_get("ae_encounter2").unwrap_or(0),
+                encounter3: row.try_get("ae_encounter3").unwrap_or(0),
+                encounter4: row.try_get("ae_encounter4").unwrap_or(0),
+                reward1_type: row.try_get("ae_r1t").unwrap_or(0),
+                reward1_amount: row.try_get("ae_r1a").unwrap_or(0),
+                reward2_type: row.try_get("ae_r2t").unwrap_or(0),
+                reward2_amount: row.try_get("ae_r2a").unwrap_or(0),
+                reward3_type: row.try_get("ae_r3t").unwrap_or(0),
+                reward3_amount: row.try_get("ae_r3a").unwrap_or(0),
+            });
+
+        let items_json: String = row.try_get("items_json")?;
+        let mut items = Vec::new();
+        if let Ok(values) =
+            serde_json::from_str::<serde_json::Value>(&items_json)
+            && let Some(arr) = values.as_array()
+        {
+            for item in arr {
+                let get_i = |name: &str| {
+                    item.get(name).and_then(|v| v.as_i64()).unwrap_or(0)
+                };
+                items.push(ItemInstanceData {
+                    id: get_i("id"),
+                    container: item
+                        .get("container")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("bag")
+                        .to_string(),
+                    slot: get_i("slot"),
+                    item_type: get_i("item_type"),
+                    gem_type: get_i("gem_type"),
+                    enchantment: get_i("enchantment"),
+                    model_id: get_i("model_id"),
+                    effect_value: get_i("effect_value"),
+                    value1: get_i("value1"),
+                    value2: get_i("value2"),
+                    atr_typ1: get_i("atr_typ1"),
+                    atr_val1: get_i("atr_val1"),
+                    atr_typ2: get_i("atr_typ2"),
+                    atr_val2: get_i("atr_val2"),
+                    atr_typ3: get_i("atr_typ3"),
+                    atr_val3: get_i("atr_val3"),
+                    silver: get_i("silver"),
+                    mushrooms: get_i("mushrooms"),
+                    upgrade_count: get_i("upgrade_count"),
+                    gem_power: get_i("gem_power"),
+                    quality: get_i("quality"),
+                    is_washed: get_i("is_washed"),
+                });
+            }
+        }
+
+        Ok(PollSnapshot {
+            character: CharacterData {
+                id: get("id")?,
+                name: row.try_get("name")?,
+                mail: row.try_get("mail")?,
+                class: get("class")?,
+                race: get("race")?,
+                gender: get("gender")?,
+                level: get("level")?,
+                experience: get("experience")?,
+                honor: get("honor")?,
+                silver: get("silver")?,
+                mushrooms: get("mushrooms")?,
+                description: row.try_get("description")?,
+                mount: get("mount")?,
+                mount_end: get("mount_end")?,
+                tutorial_status: get("tutorial_status")?,
+                created_at: get("created_at")?,
+                attributes: [
+                    get("strength")?,
+                    get("dexterity")?,
+                    get("intelligence")?,
+                    get("stamina")?,
+                    get("luck")?,
+                ],
+                attribute_additions: [0; 5],
+                attribute_times_bought: [
+                    get("bought_strength")?,
+                    get("bought_dexterity")?,
+                    get("bought_intelligence")?,
+                    get("bought_stamina")?,
+                    get("bought_luck")?,
+                ],
+                rank: get("rank")?,
+                max_rank: get("max_rank")?,
+            },
+            portrait: PortraitData {
+                mouth: row.try_get::<i64, _>("mouth")? as i32,
+                hair: row.try_get::<i64, _>("hair")? as i32,
+                brows: row.try_get::<i64, _>("brows")? as i32,
+                eyes: row.try_get::<i64, _>("eyes")? as i32,
+                beards: row.try_get::<i64, _>("beards")? as i32,
+                nose: row.try_get::<i64, _>("nose")? as i32,
+                ears: row.try_get::<i64, _>("ears")? as i32,
+                extra: row.try_get::<i64, _>("extra")? as i32,
+                horns: row.try_get::<i64, _>("horns")? as i32,
+                influencer: get("influencer")?,
+            },
+            activity: ActivityData {
+                typ: get("act_typ")?,
+                sub_type: get("act_sub_type")?,
+                started: get("act_started")?,
+                busy_until: get("act_busy_until")?,
+            },
+            tavern: TavernData {
+                tfa: get("tfa")?,
+                beer_drunk: get("beer_drunk")?,
+                quicksand: get("quicksand")?,
+                dice_games_remaining: get("dice_games_remaining")?,
+                dice_next_free: get("dice_next_free")?,
+            },
+            quests: [quest("q1")?, quest("q2")?, quest("q3")?],
+            expeditions,
+            active_expedition,
+            settings: SettingsData {
+                lang: row.try_get("lang")?,
+                quest_pref: row.try_get("quest_pref")?,
+            },
+            items,
+        })
+    }
+
+    pub async fn set_tutorial(
+        &self,
+        character_id: i64,
+        status: i64,
+    ) -> Result<(), StoreError> {
+        sqlx::query("UPDATE characters SET tutorial_status = ? WHERE id = ?")
+            .bind(status)
+            .bind(character_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn set_description(
+        &self,
+        character_id: i64,
+        description: &str,
+    ) -> Result<(), StoreError> {
+        sqlx::query("UPDATE characters SET description = ? WHERE id = ?")
+            .bind(description)
+            .bind(character_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn set_face(
+        &self,
+        character_id: i64,
+        race: i64,
+        gender: i64,
+        portrait: &Portrait,
+    ) -> Result<(), StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let mushrooms: i64 =
+            sqlx::query_scalar("SELECT mushrooms FROM characters WHERE id = ?")
+                .bind(character_id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if mushrooms < 1 {
+            return Err(StoreError::NotEnoughMoney);
+        }
+        sqlx::query(
+            "UPDATE characters SET race = ?, gender = ?, mushrooms = mushrooms - 1 WHERE id = ?",
+        )
+        .bind(race)
+        .bind(gender)
+        .bind(character_id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "UPDATE portraits SET mouth = ?, hair = ?, brows = ?, eyes = ?, beards = ?,
+             nose = ?, ears = ?, extra = ?, horns = ? WHERE character_id = ?",
+        )
+        .bind(portrait.mouth)
+        .bind(portrait.hair)
+        .bind(portrait.eyebrows)
+        .bind(portrait.eyes)
+        .bind(portrait.beard)
+        .bind(portrait.nose)
+        .bind(portrait.ears)
+        .bind(portrait.extra)
+        .bind(portrait.horns)
+        .bind(character_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn buy_mount(
+        &self,
+        character_id: i64,
+        mount: i64,
+        now: i64,
+    ) -> Result<(), StoreError> {
+        let (silver_cost, mushroom_cost) =
+            sf_domain::mount_cost(mount).map_err(|_| StoreError::NotFound)?;
+        let mut tx = self.pool.begin().await?;
+        let row = sqlx::query(
+            "SELECT silver, mushrooms, mount, mount_end FROM characters WHERE id = ?",
+        )
+        .bind(character_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        let silver: i64 = row.try_get("silver")?;
+        let mushrooms: i64 = row.try_get("mushrooms")?;
+        let current_mount: i64 = row.try_get("mount")?;
+        let current_end: i64 = row.try_get("mount_end")?;
+        if silver < silver_cost || mushrooms < mushroom_cost {
+            return Err(StoreError::NotEnoughMoney);
+        }
+        let mount_end = if mount != current_mount || current_end < now {
+            now + sf_data::MOUNT_DURATION_SECS
+        } else {
+            current_end + sf_data::MOUNT_DURATION_SECS
+        };
+        sqlx::query(
+            "UPDATE characters SET silver = ?, mushrooms = ?, mount = ?, mount_end = ? WHERE id = ?",
+        )
+        .bind(silver - silver_cost)
+        .bind(mushrooms - mushroom_cost)
+        .bind(mount)
+        .bind(mount_end)
+        .bind(character_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn start_quest(
+        &self,
+        character_id: i64,
+        quest: i64,
+        now: i64,
+    ) -> Result<(), StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let row = sqlx::query(
+            "SELECT c.mount, c.mount_end, a.typ, t.tfa,
+                    q1.length AS ql1, q2.length AS ql2, q3.length AS ql3
+             FROM characters c
+             JOIN activities a ON a.character_id = c.id
+             JOIN taverns t ON t.character_id = c.id
+             JOIN quests q1 ON q1.id = t.quest1
+             JOIN quests q2 ON q2.id = t.quest2
+             JOIN quests q3 ON q3.id = t.quest3
+             WHERE c.id = ?",
+        )
+        .bind(character_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        let typ: i64 = row.try_get("typ")?;
+        if typ != 0 {
+            return Err(StoreError::StillBusy);
+        }
+        let mount: i64 = row.try_get("mount")?;
+        let mount_end: i64 = row.try_get("mount_end")?;
+        let factor = sf_data::effective_mount(mount, mount_end, now);
+        let base_len = match quest {
+            1 => row.try_get::<i64, _>("ql1")?,
+            2 => row.try_get::<i64, _>("ql2")?,
+            3 => row.try_get::<i64, _>("ql3")?,
+            _ => return Err(StoreError::NotFound),
+        };
+        let length = (base_len as f32 * factor.ceil().max(0.0)) as i64;
+        let tfa: i64 = row.try_get("tfa")?;
+        if tfa < length {
+            return Err(StoreError::StillBusy);
+        }
+        sqlx::query(
+            "UPDATE activities SET typ = 2, sub_type = ?, started = ?, busy_until = ? WHERE character_id = ?",
+        )
+        .bind(quest)
+        .bind(now)
+        .bind(now + length)
+        .bind(character_id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "UPDATE taverns SET tfa = max(0, tfa - ?) WHERE character_id = ?",
+        )
+        .bind(length)
+        .bind(character_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn finish_quest(
+        &self,
+        character_id: i64,
+        now: i64,
+    ) -> Result<FinishQuestResult, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let row = sqlx::query(
+            "SELECT a.typ, a.sub_type, a.busy_until,
+                    c.level, c.experience, c.class,
+                    q1.location AS q1_loc, q1.monster AS q1_mon, q1.xp AS q1_xp,
+                    q1.silver AS q1_silver, q1.mushrooms AS q1_mush, q1.item AS q1_item,
+                    q2.location AS q2_loc, q2.monster AS q2_mon, q2.xp AS q2_xp,
+                    q2.silver AS q2_silver, q2.mushrooms AS q2_mush, q2.item AS q2_item,
+                    q3.location AS q3_loc, q3.monster AS q3_mon, q3.xp AS q3_xp,
+                    q3.silver AS q3_silver, q3.mushrooms AS q3_mush, q3.item AS q3_item
+             FROM characters c
+             JOIN activities a ON a.character_id = c.id
+             JOIN taverns t ON t.character_id = c.id
+             JOIN quests q1 ON q1.id = t.quest1
+             JOIN quests q2 ON q2.id = t.quest2
+             JOIN quests q3 ON q3.id = t.quest3
+             WHERE c.id = ?",
+        )
+        .bind(character_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        let typ: i64 = row.try_get("typ")?;
+        if typ != 2 {
+            return Err(StoreError::StillBusy);
+        }
+        let busy_until: i64 = row.try_get("busy_until")?;
+        if busy_until > now {
+            return Err(StoreError::StillBusy);
+        }
+        let sub_type: i64 = row.try_get("sub_type")?;
+        let prefix = match sub_type {
+            1 => "q1",
+            2 => "q2",
+            3 => "q3",
+            _ => return Err(StoreError::NotFound),
+        };
+        let location: i64 = {
+            let col = format!("{prefix}_loc");
+            row.try_get(col.as_str())?
+        };
+        let monster: i64 = {
+            let col = format!("{prefix}_mon");
+            row.try_get(col.as_str())?
+        };
+        let xp: i64 = {
+            let col = format!("{prefix}_xp");
+            row.try_get(col.as_str())?
+        };
+        let silver: i64 = {
+            let col = format!("{prefix}_silver");
+            row.try_get(col.as_str())?
+        };
+        let mushrooms: i64 = {
+            let col = format!("{prefix}_mush");
+            row.try_get(col.as_str())?
+        };
+        let level: i64 = row.try_get("level")?;
+        let experience: i64 = row.try_get("experience")?;
+        let class: i64 = row.try_get("class")?;
+        let item_col = format!("{prefix}_item");
+        let item_template_id =
+            row.try_get::<Option<i64>, _>(item_col.as_str())?;
+        let (new_level, new_xp) =
+            sf_domain::apply_experience(level, experience, xp);
+        let honor = 10;
+        sqlx::query(
+            "UPDATE activities SET typ = 0, sub_type = 0, started = 0, busy_until = 0 WHERE character_id = ?",
+        )
+        .bind(character_id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "UPDATE characters SET silver = silver + ?, mushrooms = mushrooms + ?,
+             honor = honor + ?, level = ?, experience = ? WHERE id = ?",
+        )
+        .bind(silver)
+        .bind(mushrooms)
+        .bind(honor)
+        .bind(new_level)
+        .bind(new_xp)
+        .bind(character_id)
+        .execute(&mut *tx)
+        .await?;
+        if let Some(template_id) = item_template_id
+            && let Some(template) = sf_data::item_template(template_id)
+        {
+            let used_rows = sqlx::query(
+                "SELECT slot FROM character_items WHERE character_id = ? AND container = 'bag'",
+            )
+            .bind(character_id)
+            .fetch_all(&mut *tx)
+            .await?;
+            let used: Vec<i64> = used_rows
+                .into_iter()
+                .map(|row| row.try_get("slot"))
+                .collect::<Result<_, _>>()?;
+            let free =
+                (0..sf_data::BAG_SLOTS).find(|slot| !used.contains(slot));
+            if let Some(slot) = free {
+                let model_id = class.saturating_sub(1).max(0) * 1000
+                    + template.base_model_id;
+                sqlx::query(
+                    "INSERT INTO character_items
+                     (character_id, container, slot, item_type, gem_type, enchantment, model_id,
+                      effect_value, value1, value2, atr_typ1, atr_val1, atr_typ2, atr_val2,
+                      atr_typ3, atr_val3, silver, mushrooms, upgrade_count, gem_power, quality, is_washed)
+                     VALUES (?, 'bag', ?, ?, 0, 0, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0)",
+                )
+                .bind(character_id)
+                .bind(slot)
+                .bind(template.item_type)
+                .bind(model_id)
+                .bind(template.value1)
+                .bind(template.value2)
+                .bind(template.atr_typ1)
+                .bind(template.atr_val1)
+                .bind(template.atr_typ2)
+                .bind(template.atr_val2)
+                .bind(template.atr_typ3)
+                .bind(template.atr_val3)
+                .bind(template.silver)
+                .bind(template.mushrooms)
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+        for slot in 1..=3 {
+            let offer = roll_quest_offer(new_level);
+            sqlx::query(
+                "UPDATE quests SET flavor1 = 1, flavor2 = 1, monster = ?, location = ?,
+                 length = ?, xp = ?, silver = ?, mushrooms = ?, item = ?
+                 WHERE character_id = ? AND slot = ?",
+            )
+            .bind(offer.monster)
+            .bind(offer.location)
+            .bind(offer.length)
+            .bind(offer.xp)
+            .bind(offer.silver)
+            .bind(offer.mushrooms)
+            .bind(offer.item)
+            .bind(character_id)
+            .bind(slot)
+            .execute(&mut *tx)
+            .await?;
+        }
+
+        tx.commit().await?;
+        Ok(FinishQuestResult {
+            silver,
+            mushrooms,
+            xp,
+            honor,
+            location,
+            monster,
+            level: new_level,
+            experience: new_xp,
+            item_template_id,
+        })
+    }
+
+    pub async fn start_expedition(
+        &self,
+        character_id: i64,
+        expedition_index: i64,
+        now: i64,
+    ) -> Result<(), StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let row = sqlx::query(
+            "SELECT c.mount, c.mount_end, a.typ, t.tfa,
+                    e.target, e.alu_sec, e.location_1, e.location_2
+             FROM characters c
+             JOIN activities a ON a.character_id = c.id
+             JOIN taverns t ON t.character_id = c.id
+             JOIN expeditions e ON e.character_id = c.id
+             WHERE c.id = ?
+             ORDER BY e.id
+             LIMIT 1 OFFSET ?",
+        )
+        .bind(character_id)
+        .bind(expedition_index.saturating_sub(1).max(0))
+        .fetch_one(&mut *tx)
+        .await?;
+        let typ: i64 = row.try_get("typ")?;
+        if typ != 0 {
+            return Err(StoreError::StillBusy);
+        }
+        let mount: i64 = row.try_get("mount")?;
+        let mount_end: i64 = row.try_get("mount_end")?;
+        let factor = sf_data::effective_mount(mount, mount_end, now);
+        let alu_sec: i64 = row.try_get("alu_sec")?;
+        let length = (alu_sec as f32 * factor.ceil().max(0.0)) as i64;
+        let tfa: i64 = row.try_get("tfa")?;
+        if tfa < length {
+            return Err(StoreError::StillBusy);
+        }
+        let target: i64 = row.try_get("target")?;
+        sqlx::query("DELETE FROM active_expeditions WHERE character_id = ?")
+            .bind(character_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "INSERT INTO active_expeditions
+             (character_id, target, encounter1, encounter2, encounter3, encounter4,
+              boss_id, floor_stage)
+             VALUES (?, ?, 1, 1, 1, 1, 100, 1)",
+        )
+        .bind(character_id)
+        .bind(target)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "UPDATE activities SET typ = 3, sub_type = ?, started = ?, busy_until = ? WHERE character_id = ?",
+        )
+        .bind(expedition_index)
+        .bind(now)
+        .bind(now + length)
+        .bind(character_id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "UPDATE taverns SET tfa = max(0, tfa - ?) WHERE character_id = ?",
+        )
+        .bind(length)
+        .bind(character_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn update_settings(
+        &self,
+        character_id: i64,
+        lang: Option<&str>,
+        quest_pref: Option<&str>,
+    ) -> Result<(), StoreError> {
+        if let Some(lang) = lang {
+            sqlx::query("UPDATE settings SET lang = ? WHERE character_id = ?")
+                .bind(lang)
+                .bind(character_id)
+                .execute(&self.pool)
+                .await?;
+        }
+        if let Some(pref) = quest_pref {
+            sqlx::query(
+                "UPDATE settings SET quest_pref = ? WHERE character_id = ?",
+            )
+            .bind(pref)
+            .bind(character_id)
+            .execute(&self.pool)
+            .await?;
+        }
+        Ok(())
+    }
+
+    pub async fn player_hof_by_name(
+        &self,
+        world_id: i64,
+        name: &str,
+    ) -> Result<Vec<HofEntry>, StoreError> {
+        let row = sqlx::query(
+            "SELECT c.id, c.name, c.level, c.honor, c.class,
+                    (SELECT g.name FROM guild_members gm
+                     JOIN guilds g ON g.id = gm.guild_id
+                     WHERE gm.character_id = c.id) AS guild,
+                    (SELECT COUNT(*) FROM characters x
+                     WHERE x.world_id = c.world_id
+                       AND (x.honor > c.honor OR (x.honor = c.honor AND x.id <= c.id))) AS rank
+             FROM characters c
+             WHERE c.world_id = ? AND lower(c.name) = lower(?)",
+        )
+        .bind(world_id)
+        .bind(name)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row
+            .map(|r| {
+                Ok::<_, sqlx::Error>(HofEntry {
+                    rank: r.try_get("rank")?,
+                    name: r.try_get("name")?,
+                    guild: r
+                        .try_get::<Option<String>, _>("guild")?
+                        .unwrap_or_default(),
+                    level: r.try_get("level")?,
+                    honor: r.try_get("honor")?,
+                    class: r.try_get("class")?,
+                })
+            })
+            .transpose()?
+            .into_iter()
+            .collect())
+    }
+
+    pub async fn player_hof_page(
+        &self,
+        world_id: i64,
+        offset: i64,
+        limit: i64,
+    ) -> Result<Vec<HofEntry>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT c.name, c.level, c.honor, c.class,
+                    (SELECT g.name FROM guild_members gm
+                     JOIN guilds g ON g.id = gm.guild_id
+                     WHERE gm.character_id = c.id) AS guild
+             FROM characters c
+             WHERE c.world_id = ?
+             ORDER BY c.honor DESC, c.id ASC
+             LIMIT ? OFFSET ?",
+        )
+        .bind(world_id)
+        .bind(limit)
+        .bind(offset)
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .enumerate()
+            .map(|(idx, r)| {
+                Ok(HofEntry {
+                    rank: offset + idx as i64 + 1,
+                    name: r.try_get("name")?,
+                    guild: r
+                        .try_get::<Option<String>, _>("guild")?
+                        .unwrap_or_default(),
+                    level: r.try_get("level")?,
+                    honor: r.try_get("honor")?,
+                    class: r.try_get("class")?,
+                })
+            })
+            .collect()
+    }
+
+    pub async fn group_hof(
+        &self,
+        world_id: i64,
+        offset: i64,
+        limit: i64,
+    ) -> Result<(i64, Vec<GroupHofEntry>), StoreError> {
+        let max_rank: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM guilds WHERE world_id = ?",
+        )
+        .bind(world_id)
+        .fetch_one(&self.pool)
+        .await?;
+        let rows = sqlx::query(
+            "SELECT g.name, c.name AS leader, g.honor,
+                    (SELECT COUNT(*) FROM guild_members gm2 WHERE gm2.guild_id = g.id) AS member_count,
+                    g.attacking IS NOT NULL AS attacking
+             FROM guilds g
+             JOIN guild_members gm ON gm.guild_id = g.id AND gm.rank = 3
+             JOIN characters c ON c.id = gm.character_id
+             WHERE g.world_id = ?
+             ORDER BY g.honor DESC, g.id ASC
+             LIMIT ? OFFSET ?",
+        )
+        .bind(world_id)
+        .bind(limit)
+        .bind(offset)
+        .fetch_all(&self.pool)
+        .await?;
+        let entries = rows
+            .into_iter()
+            .enumerate()
+            .map(|(idx, r)| {
+                Ok(GroupHofEntry {
+                    rank: offset + idx as i64 + 1,
+                    name: r.try_get("name")?,
+                    leader: r.try_get("leader")?,
+                    member_count: r.try_get("member_count")?,
+                    honor: r.try_get("honor")?,
+                    attacking: r.try_get::<i64, _>("attacking")? != 0,
+                })
+            })
+            .collect::<Result<Vec<_>, sqlx::Error>>()?;
+        Ok((max_rank, entries))
+    }
+}
+
+impl Store {
+    pub async fn list_worlds(&self) -> Result<Vec<(i64, String)>, StoreError> {
+        let rows = sqlx::query("SELECT id, ident FROM worlds ORDER BY id")
+            .fetch_all(&self.pool)
+            .await?;
+        let mut worlds = Vec::with_capacity(rows.len());
+        for row in rows {
+            worlds.push((row.try_get("id")?, row.try_get("ident")?));
+        }
+        Ok(worlds)
+    }
+
+    pub async fn world_counts(
+        &self,
+        world_id: i64,
+    ) -> Result<(i64, i64), StoreError> {
+        let characters = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM characters WHERE world_id = ?",
+        )
+        .bind(world_id)
+        .fetch_one(&self.pool)
+        .await?;
+        let guilds = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM guilds WHERE world_id = ?",
+        )
+        .bind(world_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok((characters, guilds))
+    }
+}
