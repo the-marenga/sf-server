@@ -1,7 +1,7 @@
 use std::{net::SocketAddr, path::PathBuf};
 
 use axum::{
-    extract::Host,
+    extract::Request,
     http::{Method, Uri},
     response::Redirect,
     routing::get,
@@ -31,7 +31,7 @@ async fn main() {
     let app = axum::Router::new()
         .route("/cmd.php", get(handle_cmd))
         .route("/req.php", get(handle_req))
-        .route("/*key", get(frontend::forward))
+        .route("/{*key}", get(frontend::forward))
         .route("/", get(frontend::forward))
         .layer(cors);
 
@@ -85,7 +85,18 @@ async fn redirect_http_to_https() {
         Ok(Uri::from_parts(parts)?)
     }
 
-    let redirect = move |Host(host): Host, uri: Uri| async move {
+    let redirect = move |req: Request| async move {
+        let uri = req.uri().clone();
+        let host = req
+            .headers()
+            .get(axum::http::header::HOST)
+            .and_then(|h| h.to_str().ok())
+            .map(str::to_string)
+            .or_else(|| uri.authority().map(|a| a.as_str().to_string()));
+        let Some(host) = host else {
+            warn!("failed to convert URI to HTTPS: missing host");
+            return Err(reqwest::StatusCode::BAD_REQUEST);
+        };
         match make_https(host, uri) {
             Ok(uri) => Ok(Redirect::permanent(&uri.to_string())),
             Err(error) => {
