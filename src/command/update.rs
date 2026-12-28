@@ -1,12 +1,9 @@
-use sf_api::{
-    command::AttributeType, gamestate::items::EquipmentSlot, misc::to_sf_string,
-};
+use sf_api::{command::AttributeType, misc::to_sf_string};
 use sqlx::Sqlite;
 use strum::IntoEnumIterator;
 
 use super::{
-    ResponseBuilder, ServerError, ServerResponse, effective_mount,
-    get_debug_value_default, in_seconds, item::add_debug_item, now,
+    ResponseBuilder, ServerError, ServerResponse, in_seconds, now,
     xp_for_next_level,
 };
 use crate::{SERVER_VERSION, request::Session};
@@ -21,8 +18,10 @@ pub(crate) async fn poll(
         .start_section("serverversion")
         .add_val(SERVER_VERSION)
         .start_section("preregister")
-        .add_val(0) // TODO: This has values
-        .add_val(0)
+        .add_val(now())
+        .add_val(in_seconds(60 * 60 * 24 * 30))
+        .add_str("Europe")
+        .add_str("Berlin")
         .skip_key();
 
     let mut tx = db.begin().await?;
@@ -126,8 +125,8 @@ pub(crate) async fn poll(
     .fetch_one(&mut *tx)
     .await?;
 
-    let calendar_info = "12/1/8/1/3/1/25/1/5/1/2/1/3/2/1/1/24/1/18/5/6/1/22/1/\
-                         7/1/6/2/8/2/22/2/5/2/2/2/3/3/21/1";
+    let calendar_info = "24/1/26/1/17/5/28/1/7/1/13/1/7/2/3/1/8/1/23/1/\
+                         8/2/5/1/1/1/2/1/7/3/2/2/3/2/6/1/3/3/21/1";
 
     resp.start_section("messagelist.r");
     resp.add_str(";");
@@ -146,14 +145,12 @@ pub(crate) async fn poll(
     resp.start_section("sessionid");
     resp.add_str(&session.session_id);
 
-    resp.start_section("languagecodelist");
+    resp.start_section("languagecodelist.r");
     resp.add_str(
         "ru,20;fi,8;ar,1;tr,23;nl,16;  \
          ,0;ja,14;it,13;sk,21;fr,9;ko,15;pl,17;cs,2;el,5;da,3;en,6;hr,10;de,4;\
          zh,24;sv,22;hu,11;pt,12;es,7;pt-br,18;ro,19;",
     );
-
-    resp.start_section("languagecodelist.r");
 
     resp.start_section("maxpetlevel");
     resp.add_val(100);
@@ -162,310 +159,6 @@ pub(crate) async fn poll(
     resp.add_val(calendar_info);
 
     resp.skip_key();
-
-    resp.start_section("tavernspecial");
-    resp.add_val(100); // 100 if event active
-    resp.start_section("tavernspecialsub");
-    resp.add_val(1 << 17);
-
-    resp.start_section("tavernspecialend");
-    resp.add_val(in_seconds(600));
-
-    // resp.start_section("adventscalendar");
-    // resp.add_val("3");
-    // resp.add_val("100");
-
-    resp.start_section("eventstatus");
-    resp.add_val(6);
-    resp.add_val(2);
-    resp.add_val(in_seconds(-100));
-    resp.add_val(in_seconds(999999));
-    resp.add_val(in_seconds(999999));
-
-    resp.start_section("wbcharacter");
-    resp.add_val(6969); // catalyst
-    resp.add_val(420); // medals
-    resp.add_val(50); // rank
-    resp.add_val(1); // lvl
-
-    resp.add_val(100); // ???
-
-    resp.add_val(in_seconds(60)); // next atk
-    resp.add_val(2550); // dmg per atk
-    resp.add_val(121); // ???
-    resp.add_val(121); // ???
-    resp.add_val(20_000); // dmg per hour
-    resp.add_val(1007); // loot per hour
-    resp.add_val(433); // comparative
-
-    resp.add_val(100); // chests
-
-    resp.add_val(121); // ???
-
-    resp.add_val(in_seconds(9999)); // reward dist
-
-    // The chest we got
-    resp.start_section("wbdailychests");
-    resp.add_val(0);
-    resp.add_val(1);
-    resp.add_val(1);
-    resp.add_val(1);
-
-    resp.start_section("wblogloot");
-    resp.add_val(0); // battle loot
-    resp.add_val(0); // weak point chest
-    resp.add_val(0); // kill steal chest
-    resp.add_val(0); // damage master chest
-    resp.add_val(0); // single hit chest
-
-    resp.start_section("wbupgradestore");
-
-    for _ in 1..=3 {
-        resp.add_val(1); // typ
-        resp.add_val(1); // restriction
-        resp.add_val(1); // effect val 1
-
-        let price = 1; // ((i * 10_000) * 100) / 3;
-        resp.add_val(price); // main price
-        resp.add_val(4); // main type
-        resp.add_val(price); // secondary price
-        resp.add_val(price); // mushroom price
-    }
-
-    resp.start_section("wbammostore");
-    for i in 0..3 {
-        resp.add_val(i + 1);
-
-        resp.add_val(20); // small_amount
-        resp.add_val(50); // large_amount
-
-        resp.add_val(10); // effect value
-
-        resp.add_val(100); // 20x price
-        resp.add_val(250); // 50x price
-    }
-
-    resp.start_section("wblogattacks");
-
-    resp.add_val(1769173199);
-    resp.add_val(49);
-    resp.add_val(2);
-    resp.add_val(1769170381);
-    resp.add_val(50);
-    resp.add_val(1);
-    resp.add_val(2550);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1769169902);
-    resp.add_val(50);
-    resp.add_val(1);
-    resp.add_val(2550);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1769169599);
-    resp.add_val(169);
-    resp.add_val(7);
-    resp.add_val(1769169362);
-    resp.add_val(50);
-    resp.add_val(1);
-    resp.add_val(2550);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1769168881);
-    resp.add_val(50);
-    resp.add_val(1);
-    resp.add_val(2550);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1769168401);
-    resp.add_val(50);
-    resp.add_val(1);
-    resp.add_val(2550);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1769167861);
-    resp.add_val(50);
-    resp.add_val(1);
-    resp.add_val(2550);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1769167381);
-    resp.add_val(50);
-    resp.add_val(1);
-    resp.add_val(2550);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1769166841);
-    resp.add_val(50);
-    resp.add_val(1);
-    resp.add_val(2550);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1769166361);
-    resp.add_val(50);
-    resp.add_val(1);
-    resp.add_val(2550);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1769165999);
-    resp.add_val(152);
-    resp.add_val(7);
-    resp.add_val(1769165881);
-    resp.add_val(50);
-    resp.add_val(1);
-    resp.add_val(2550);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1769165342);
-    resp.add_val(50);
-    resp.add_val(1);
-    resp.add_val(2550);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1769164861);
-    resp.add_val(50);
-    resp.add_val(1);
-    resp.add_val(1856);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1769164321);
-    resp.add_val(50);
-    resp.add_val(1);
-    resp.add_val(1856);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1769163842);
-    resp.add_val(50);
-    resp.add_val(1);
-    resp.add_val(3712);
-    resp.add_val(1);
-    resp.add_val(0);
-    resp.add_val(1769163361);
-    resp.add_val(50);
-    resp.add_val(1);
-    resp.add_val(1735);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1769162761);
-    resp.add_val(50);
-    resp.add_val(3);
-    resp.add_val(1735);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1769162399);
-    resp.add_val(99);
-    resp.add_val(6);
-    resp.add_val(1769162161);
-    resp.add_val(50);
-    resp.add_val(2);
-    resp.add_val(1735);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1769161622);
-    resp.add_val(50);
-    resp.add_val(2);
-    resp.add_val(1735);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1769161022);
-    resp.add_val(45);
-    resp.add_val(2);
-    resp.add_val(1735);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1769160482);
-    resp.add_val(45);
-    resp.add_val(2);
-    resp.add_val(1735);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1769159881);
-    resp.add_val(45);
-    resp.add_val(2);
-    resp.add_val(1735);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1769159281);
-    resp.add_val(45);
-    resp.add_val(2);
-    resp.add_val(1735);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1769158799);
-    resp.add_val(82);
-    resp.add_val(5);
-    resp.add_val(1769158682);
-    resp.add_val(45);
-    resp.add_val(2);
-    resp.add_val(1735);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1769158081);
-    resp.add_val(45);
-    resp.add_val(2);
-    resp.add_val(1735);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1769157481);
-    resp.add_val(45);
-    resp.add_val(2);
-    resp.add_val(1735);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1769156882);
-    resp.add_val(45);
-    resp.add_val(2);
-    resp.add_val(1735);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1769156282);
-    resp.add_val(45);
-    resp.add_val(2);
-    resp.add_val(1735);
-    resp.add_val(0);
-    resp.add_val(0);
-
-    resp.start_section("wbtower");
-    resp.add_val(1); // boss nr
-    resp.add_val(40); // ??
-    resp.add_val(2); // weak point
-    resp.add_val(1); // has_been_hit
-
-    for _ in 0..3 {
-        resp.add_val(740); // Signed up heroes
-        resp.add_val(23704175); // Joint damage
-        resp.add_val(62500000); // max health
-        resp.add_val(21134662); // remaining health
-        resp.add_val(600); // active special attacks
-
-        // most total damage
-        for _ in 0..10 {
-            resp.add_val(6969); // lvl
-            resp.add_str("username");
-        }
-
-        // Most special attacks
-        for _ in 0..3 {
-            resp.add_val(6969); // lvl
-            resp.add_str("username");
-            resp.add_val(10000); // count?
-        }
-    }
-
-    resp.start_section("wbupgrade");
-    resp.add_val(in_seconds((60 * 60 * 10) / 2));
-
-    for i in 0..4 {
-        resp.add_val(i + 1);
-        resp.add_val(2);
-        resp.add_val(1);
-        resp.add_val(10000);
-    }
-
-    resp.start_section("wbammo");
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
 
     resp.start_section("attbonus1(3)");
     resp.add_str("0/0/0/0");
@@ -484,10 +177,7 @@ pub(crate) async fn poll(
     resp.start_section("woodperhournextlevel");
     resp.add_val(150);
 
-    resp.start_section("fortresswalllevel");
-    resp.add_val(5);
-
-    resp.start_section("inboxcapacity");
+    resp.start_section("inboxcapacity");    resp.start_section("inboxcapacity");
     resp.add_val(100);
 
     // resp.start_section("ownplayersave.playerSave");
@@ -983,7 +673,7 @@ pub(crate) async fn poll(
     resp.start_section("resources");
     resp.add_val(session.player_id); // pid
     resp.add_val(char.mushrooms); // mushrooms
-    resp.add_val(char.silver + 10000000); // silver
+    resp.add_val(char.silver); // silver
     resp.add_val(0); // lucky coins
     resp.add_val(char.quicksand); // quicksand glasses
     resp.add_val(0); // wood
@@ -994,7 +684,7 @@ pub(crate) async fn poll(
     resp.add_val(0); // arcane
     resp.add_val(0); // souls
     // Fruits
-    for _ in 0..5 {
+    for _ in 0..6 {
         resp.add_val(0);
     }
 
@@ -1009,10 +699,7 @@ pub(crate) async fn poll(
     resp.start_section("maxrank");
     resp.add_val(maxrank);
 
-    resp.start_section("skipallow");
-    resp.add_val(0);
-
-    resp.start_section("skipvideo");
+    resp.start_section("skipvideo");    resp.start_section("skipvideo");
     resp.add_val(0);
 
     resp.start_section("fortresspricereroll");
@@ -1044,7 +731,7 @@ pub(crate) async fn poll(
     resp.skip_key();
 
     resp.start_section("petsdefensetype");
-    resp.add_val(3);
+    resp.add_val(2);
 
     resp.start_section("singleportalenemylevel");
     resp.add_val(0);
@@ -1059,10 +746,7 @@ pub(crate) async fn poll(
     resp.start_section("dragongoldbonus");
     resp.add_val(30);
 
-    resp.start_section("toilettfull");
-    resp.add_val(0);
-
-    resp.start_section("maxupgradelevel");
+    resp.start_section("maxupgradelevel");    resp.start_section("maxupgradelevel");
     resp.add_val(20);
 
     resp.start_section("cidstring");
@@ -1078,16 +762,8 @@ pub(crate) async fn poll(
 
     resp.skip_key();
 
-    resp.start_section("achievement(208)");
-    resp.add_str(
-        "0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/\
-         0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/\
-         0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/\
-         0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/\
-         0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/\
-         0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/\
-         0/0/0/0/",
-    );
+    resp.start_section("achievement(284)");
+    resp.add_str(&"0/".repeat(284));
 
     resp.start_section("scrapbook.r");
     resp.add_str("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==");
@@ -1102,184 +778,40 @@ pub(crate) async fn poll(
     resp.add_str("Q7tGCJhe$r464");
 
     resp.start_section("dailytasklist");
-    resp.add_val(98);
-    for typ_id in 1..=10 {
-        resp.add_val(typ_id); // typ
-        resp.add_val(0); // current
-        resp.add_val(typ_id); // target
-        resp.add_val(10); // reward
-    }
+    resp.add_str("0/127/0/1/1/15/0/5/3/131/0/5/2/130/0/1/3/4/0/5/2/3/0/10/2/14/0/3/1/1/0/1/2/67/0/1/1/119/0/1/2/120/0/1/1/117/0/10/3/118/0/1/1");
 
     resp.start_section("eventtasklist");
-    for typ_id in 1..=99 {
-        if typ_id == 73 {
-            continue;
-        }
-        resp.add_val(typ_id); // typ
-        resp.add_val(0); // current
-        resp.add_val(typ_id); // target
-        resp.add_val(typ_id); // reward
-    }
+    resp.add_str("57/0/10/1/76/0/10/1/75/0/10/1/77/0/10/1");
 
     resp.start_section("dailytaskrewardpreview");
-    add_reward_previews(resp);
+    resp.add_str("0/1/1/24/133/0/10/1/24/133/0/20/2/4/400/3/10");
 
     resp.start_section("eventtaskrewardpreview");
-
-    add_reward_previews(resp);
+    resp.add_str("0/1/1/26/50/0/2/1/4/800/0/3/2/4/200/28/1");
 
     resp.start_section("eventtaskinfo");
-    resp.add_val(1708300800);
-    resp.add_val(1798646399);
-    resp.add_val(2); // event typ
+    resp.add_val(1798416000);
+    resp.add_val(1798761599);
+    resp.add_val(7); // event typ
 
     resp.start_section("unlockfeature");
 
-    let dungeon_progress_light = [
-        0,  // DesecratedCatacombs = 0,
-        0,  // MinesOfGloria = 1,
-        0,  // RuinsOfGnark = 2,
-        0,  // CutthroatGrotto = 3,
-        0,  // EmeraldScaleAltar = 4,
-        0,  // ToxicTree = 5,
-        0,  // MagmaStream = 6,
-        0,  // FrostBloodTemple = 7,
-        0,  // PyramidsofMadness = 8,
-        0,  // BlackSkullFortress = 9,
-        0,  // CircusOfHorror = 10,
-        0,  // Hell = 11,
-        0,  // The13thFloor = 12,
-        6,  // Easteros = 13,
-        86, // Tower = 14,
-        1,  // TimeHonoredSchoolofMagic = 15,
-        2,  // Hemorridor = 16,
-        27, // Portal = 17
-        1,  // NordicGods = 18,
-        1,  // MountOlympus = 19,
-        0,  // TavernoftheDarkDoppelgangers = 20,
-        3,  // DragonsHoard = 21,
-        0,  // HouseOfHorrors = 22,
-        0,  // ThirdLeagueOfSuperheroes = 23,
-        1,  // DojoOfChildhoodHeroes = 24,
-        1,  // MonsterGrotto = 25,
-        1,  // CityOfIntrigues = 26,
-        1,  // SchoolOfMagicExpress = 27,
-        1,  // AshMountain = 28,
-        0,  // PlayaGamesHQ = 29,
-        10, // TrainingCamp = 30,
-        1,  // Sandstorm = 31,
-        1,  // Old Pixel = 32
-        2,  // Server Room = 33
-        3,  // Workshop = 34
-        4,  // Retro TV = 35
-        5,  // Meeting room = 36
-    ];
-
-    resp.start_section(&format!(
-        "dungeonprogresslight({})",
-        dungeon_progress_light.len()
-    ));
-    for val in dungeon_progress_light {
-        resp.add_val(val);
-    }
-
-    let dungeon_progress_shadow = [
-        10,  // DesecratedCatacombs = 0,
-        10,  // MinesOfGloria = 1,
-        10,  // RuinsOfGnark = 2,
-        10,  // CutthroatGrotto = 3,
-        10,  // EmeraldScaleAltar = 4,
-        10,  // ToxicTree = 5,
-        10,  // MagmaStream = 6,
-        10,  // FrostBloodTemple = 7,
-        10,  // PyramidsOfMadness = 8,
-        4,   // BlackSkullFortress = 9,
-        1,   // CircusOfHorror = 10,
-        1,   // Hell = 11,
-        1,   // The13thFloor = 12,
-        1,   // Easteros = 13,
-        316, // Twister = 14,
-        1,   // TimeHonoredSchoolOfMagic = 15,
-        1,   // Hemorridor = 16,
-        0,   // ContinuousLoopofIdols = 17,
-        0,   // NordicGods = 18,
-        0,   // MountOlympus = 19,
-        1,   // TavernOfTheDarkDoppelgangers = 20,
-        1,   // DragonsHoard = 21,
-        1,   // HouseOfHorrors = 22,
-        1,   // ThirdLeagueofSuperheroes = 23,
-        1,   // DojoOfChildhoodHeroes = 24,
-        1,   // MonsterGrotto = 25,
-        1,   // CityOfIntrigues = 26,
-        1,   // SchoolOfMagicExpress = 27,
-        1,   // AshMountain = 28,
-        1,   // PlayaGamesHQ = 29,
-        0,   // ?
-        0,   // ?
-        1,   // Old Pixel = 32
-        2,   // Server Room = 33
-        3,   // Workshop = 34
-        4,   // Retro TV = 35
-        5,   // Meeting room = 36
-    ];
-
-    resp.start_section(&format!(
-        "dungeonprogressshadow({})",
-        dungeon_progress_shadow.len()
-    ));
-    for val in dungeon_progress_shadow {
-        resp.add_val(val);
-    }
-
-    let dungeon_info = calc_dungeon_progress(&dungeon_progress_light, false);
-
-    resp.start_section(&format!("dungeonenemieslight({})", dungeon_info.len()));
-    for dungeon in &dungeon_info {
-        resp.add_val(dungeon.enemy.monster_name);
-        resp.add_val(dungeon.id);
-        resp.add_val(dungeon.enemy.loot);
-    }
-
-    resp.start_section(&format!(
-        "currentdungeonenemieslight({})",
-        dungeon_info.iter().filter(|a| a.is_current).count()
-    ));
-    for dungeon in dungeon_info.iter().filter(|a| a.is_current) {
-        resp.add_val(dungeon.enemy.monster_name);
-        resp.add_val(dungeon.id);
-        resp.add_val(dungeon.enemy.level);
-        resp.add_val(dungeon.enemy.class);
-        resp.add_val(dungeon.enemy.element);
-    }
-
-    let dungeon_info = calc_dungeon_progress(&dungeon_progress_shadow, true);
-
-    resp.start_section(&format!(
-        "dungeonenemiesshadow({})",
-        dungeon_info.len()
-    ));
-    for dungeon in &dungeon_info {
-        resp.add_val(dungeon.enemy.monster_name);
-        resp.add_val(dungeon.id);
-        resp.add_val(dungeon.enemy.loot);
-    }
-
-    resp.start_section(&format!(
-        "currentdungeonenemiesshadow({})",
-        dungeon_info.iter().filter(|a| a.is_current).count()
-    ));
-    for dungeon in dungeon_info.iter().filter(|a| a.is_current) {
-        resp.add_val(dungeon.enemy.monster_name);
-        resp.add_val(dungeon.id);
-        resp.add_val(dungeon.enemy.level);
-        resp.add_val(dungeon.enemy.class);
-        resp.add_val(dungeon.enemy.element);
-    }
-
+    resp.start_section("dungeonlevel(27)");
+    resp.add_str("0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0");
+    resp.start_section("shadowlevel(21)");
+    resp.add_str("0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0");
+    resp.start_section("dungeonprogresslight(37)");
+    resp.add_str("-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/0/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1");
+    resp.start_section("dungeonprogressshadow(37)");
+    resp.add_str("-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/-1/0/0/-1/-1/-1/-1/-1");
+    resp.start_section("dungeonenemieslight(6)");
+    resp.add_str("400/15/2/401/15/2/402/15/2/550/18/0/551/18/0/552/18/0/");
+    resp.start_section("currentdungeonenemieslight(2)");
+    resp.add_str("400/15/200/1/0/4/550/18/200/1/0/4/");
+    resp.start_section("dungeonenemiesshadow(0)");
+    resp.start_section("currentdungeonenemiesshadow(0)");
     resp.start_section("portalprogress(3)");
-    resp.add_val("27/100/194");
-
-    resp.skip_key();
+    resp.add_str("0/0/0");
 
     let expeditions = sqlx::query!(
         "SELECT target, alu_sec, location_1, location_2
@@ -1375,13 +907,14 @@ pub(crate) async fn poll(
     resp.start_section("usersettings");
     resp.add_str("en");
     resp.add_val(0);
-    resp.add_val(0);
+    resp.add_val(31);
     resp.add_val(0);
     resp.add_str("a");
+    resp.add_str("a");
+    resp.add_val(1);
     resp.add_val(0);
 
     resp.start_section("mailinvoice");
-    resp.add_str("a*******@a****.***");
 
     resp.start_section("cryptoid");
     resp.add_val(session.crypto_id);
@@ -1395,258 +928,19 @@ pub(crate) async fn poll(
     resp.add_val(1);
 
     resp.start_section("ownplayersaveequipment");
-    let vals = [
-        [
-            6, 1, 61, 2008, 10, 1315, 0, 2, 0, 31, 755, 0, 12, 64237500, 0, 0,
-            0, 0, 0,
-        ],
-        [
-            3, 25, 31, 2063, 50, 1589, 0, 6, 0, 34, 379, 0, 3, 200000000, 0, 0,
-            259, 0, 0,
-        ],
-        [
-            5, 24, 51, 2010, 1, 1959, 0, 2, 5, 4, 748, 0, 0, 50761792, 0, 0,
-            398, 0, 0,
-        ],
-        [
-            4, 25, 41, 2054, 30, 982, 0, 22, 0, 32, 389, 0, 12, 159711312, 0,
-            0, 237, 0, 0,
-        ],
-        [
-            8, 1, 81, 11, 10, 0, 0, 2, 0, 0, 756, 0, 0, 157096290, 0, 0, 0, 0,
-            0,
-        ],
-        [
-            7, 1, 71, 2010, 1, 1548, 0, 2, 0, 0, 760, 0, 0, 63002228, 0, 0, 0,
-            0, 0,
-        ],
-        [
-            9, 1, 91, 8, 10, 0, 0, 2, 0, 0, 763, 0, 0, 55415228, 0, 0, 0, 0, 0,
-        ],
-        [
-            10, 1, 101, 15, 20, 0, 0, 2, 0, 0, 740, 0, 0, 46696042, 0, 0, 0, 0,
-            0,
-        ],
-        [
-            1, 1, 11, 30, 5, 415, 1101, 4, 0, 0, 747, 0, 0, 59738715, 0, 0, 0,
-            0, 0,
-        ],
-        [
-            1, 1, 11, 30, 5, 415, 1101, 4, 0, 0, 747, 0, 0, 59738715, 0, 0, 0,
-            0, 0,
-        ],
-        // 1/1/11/2010/5/ 518/1376/1/0/0/1494/0/0/59738715/0/0/0/0/1
-    ];
-
-    for item in vals {
-        for v in item {
-            // [0] => item type
-            // [1] => gem slot / type
-            // [2] => Enchantment
-            // [3] => model id / class / sub ident
-            // [4] => enchantment effect
-            // [5] => min_attack / armor.   [color]
-            // [6] => max_attack            [color]
-            // [7] => atr typ 1 / rune      [color]
-            // [8] => atr typ 2 / rune      [color]
-            // [9] => atr typ 3 / rune      [color]
-            // [10] => atr val 1            [color]
-            // [11] => atr val 2            [color]
-            // [12] => atr val 3            [color]
-            // [13] => sell price
-            // [14] => probably mushroom price
-            // [15] => upgrade_count (blacksmith)
-            // [16] => gem val
-            // [17] => item quality
-            // [18] => is_washed
-            resp.add_val(v);
-        }
-    }
-
+    resp.add_str(&"0/".repeat(190));
 
     resp.start_section("events");
-    resp.add_val(7);
-    resp.add_val(session.player_id); // ??
-    resp.add_val(1774828740);
-    resp.add_val(2097153);
-    resp.add_val(1775519940);
-    resp.add_val(20);
-    resp.add_val(5);
-    resp.add_val(2097152);
+    resp.add_str("0/0/-1/0/-1/0/0/0/0/0/0/");
 
     resp.start_section("backpack");
-    let inv_len = 5;
-    resp.add_val(10); // item type
-    resp.add_val(0); // gem slot / type
-    resp.add_val(0); // Enchantment
-    resp.add_val(35); // model id / class / sub ident
-    resp.add_val(0); // enchantment effect %
-    resp.add_val(0); // armor YES
-    resp.add_val(0); // max_attack
-    resp.add_val(4); // atr typ 1 / rune
-    resp.add_val(0); // atr typ 2 / rune
-    resp.add_val(0); // atr typ 3 / rune
-
-    resp.add_val(306); // atr val 1
-    resp.add_val(0); // atr val 2
-    resp.add_val(0); // atr val 3
-
-    resp.add_val(0); // sell price
-    resp.add_val(0); // probably mushroom price
-    resp.add_val(0); // upgrade_count (blacksmith)
-    resp.add_val(0); // gem val
-    resp.add_val(0); // item quality NO
-    resp.add_val(0); // is_washed NO
-
-    for _ in 0..(inv_len - 1) {
-        resp.add_val(0);
-    }
-
-    // resp.add_key("pendingrewards");
-    // for i in 0..10 {
-    //     resp.add_val(9999 + i);
-    //     resp.add_val(2);
-    //     resp.add_val(i);
-    //     resp.add_val("Reward Name");
-    //     resp.add_val(1717777586);
-    //     resp.add_val(1718382386);
-    // }
-
-    resp.start_section("iadungeonchances");
-    resp.add_val(0);
-    resp.add_val(20);
-    resp.add_val(1);
-    resp.add_val(200);
-    resp.add_val(2);
-    resp.add_val(0);
-    resp.add_val(3);
-    resp.add_val(400);
-    resp.add_val(4);
-    resp.add_val(400);
-    resp.add_val(5);
-    resp.add_val(400);
-    resp.add_val(6);
-    resp.add_val(400);
-    resp.add_val(7);
-    resp.add_val(400);
-    resp.add_val(8);
-    resp.add_val(400);
-    resp.add_val(9);
-    resp.add_val(400);
-    resp.add_val(10);
-    resp.add_val(400);
-    resp.add_val(11);
-    resp.add_val(200);
-    resp.add_val(12);
-    resp.add_val(0);
-    resp.add_val(13);
-    resp.add_val(800);
-    resp.add_val(14);
-    resp.add_val(800);
-    resp.add_val(15);
-    resp.add_val(800);
-    resp.add_val(16);
-    resp.add_val(800);
-    resp.add_val(17);
-    resp.add_val(800);
-    resp.add_val(18);
-    resp.add_val(800);
-    resp.add_val(19);
-    resp.add_val(800);
-    resp.add_val(20);
-    resp.add_val(800);
-
-    resp.start_section("iadungeonsoulstones");
-    for _ in 0..18 {
-        resp.add_val(0);
-    }
-    for _ in (40..).take(3) {
-        resp.add_val(0);
-        resp.add_val(0);  // adv
-        resp.add_val(0);  // adv val
-        resp.add_val(0);  // dis
-        resp.add_val(0);  // dis val
-
-        resp.add_val(0);  // dis effect
-    }
+    resp.add_str(&"0/".repeat(95));
 
     resp.start_section("iadungeontime");
     resp.add_val(8);
     resp.add_val(1774627200);
     resp.add_val(1775505600);
     resp.add_val(1775592000);
-
-    resp.start_section("iadungeon.iadungeonsave");
-    resp.add_val(299715687);
-    resp.add_val(2);            // health?
-    resp.add_val(4074729);
-    resp.add_val(4074729);
-    resp.add_val(24939872);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(10); // Stage
-    resp.add_val(1);
-    resp.add_val(32);
-    resp.add_val(100);
-
-    resp.add_val(318);
-    resp.add_val(1017);
-
-    resp.add_val(0);
-    resp.add_val(-5051);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(2);
-    resp.add_val(10);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0); // 30
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0); // keys
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(90);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-
-    resp.start_section("iadungeon20cost");
-    resp.add_val(10);
-
-    resp.start_section("iadungeonstats");
-    resp.add_val(0);
-    resp.add_val(1);
-    resp.add_val(5);
-    resp.add_val(2622748810i64);
-    resp.add_val(1);
-
-    resp.start_section("iadungeonstatstotal");
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(6);
-    resp.add_val(1);
-    resp.add_val(2622748810i64);
-    resp.add_val(0);
 
     resp.start_section("adventure");
     resp.add_val(198);
@@ -1781,20 +1075,14 @@ pub(crate) async fn poll(
     resp.add_val(0);
     resp.add_val(0);
 
-    resp.start_section("vipstatus");
+    resp.add_val(0);
     resp.add_val(0);
 
     resp.start_section("ownplayersavepotions");
-    resp.add_val(session.player_id);
-    resp.add_val(4);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1775017827);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(10);
-    resp.add_val(0);
-    resp.add_val(0);
+    resp.add_val(char.silver);
+    for _ in 0..9 {
+        resp.add_val(0);
+    }
 
     resp.start_section("arena");
     resp.add_val(1774760391);
@@ -1803,150 +1091,72 @@ pub(crate) async fn poll(
     resp.add_val(24475);
     resp.add_val(303528);
     resp.add_val(1);
+    resp.add_val(0);
 
     resp.start_section("dice");
-    resp.add_val(1774762130);
-    resp.add_val(18);
+    resp.add_str("0/10");
 
-    resp.start_section("wheel");
-    resp.add_val(2);
-    resp.add_val(10);
-    resp.add_val(1774828801);
+    resp.start_section("dicestatus");
+    resp.add_str("0/0/0/0/0");
 
-    resp.start_section("fortress");
-    resp.add_val(19);
-    resp.add_val(15);
-    resp.add_val(18);
-    resp.add_val(18);
-    resp.add_val(17);
-    resp.add_val(18);
-    resp.add_val(15);
-    resp.add_val(15);
-    resp.add_val(15);
-    resp.add_val(17);
-    resp.add_val(18);
-    resp.add_val(17);
-    resp.add_val(10);
-    resp.add_val(1775478676);
-    resp.add_val(1774758676);
-    resp.add_val(373);
-    resp.add_val(7005);
-    resp.add_val(1568);
-    resp.add_val(1774759003);
-    resp.add_val(535684);
-    resp.add_val(1459278099);
-    resp.add_val(1774783551);
-    resp.add_val(13);
-    resp.add_val(1771874051);
-    resp.add_val(1771848851);
-    resp.add_val(18);
-    resp.add_val(535684);
+    resp.start_section("dicegamereset");
+    resp.add_val(1);
+
+    resp.start_section("wheelsactive");
+    resp.add_str(&format!("2/0/0/0/{}/3/0/0/0", now()));
+
+    resp.start_section("wheelsresource");
+    resp.add_str("3/53/0");
+
+    resp.start_section("arcanetoilet");
+    resp.add_str("0/0/0/60");
+
+    resp.start_section("charactergroup");
+    resp.add_str("0/0/0/0/0/0/0/0");
+
+    resp.start_section("subscriptionstatus");
+
+    resp.start_section("newslist.r");
+    resp.add_str("0,Join the Official New Shakes $+ Fidget Discord!,1795518000,news_producersnote_icon.png,1;0,Monthly Event News - December,1796204700,news_calendar_icon.png,1;0,Winter Wonderland Early End,1797937200,news_calendar_icon.png,1;");
+
+    resp.start_section("systemmessagelist.r");
+
+    resp.start_section("subscriptionexpiredlist.r");
+
+    resp.start_section("receiptlist.r");
+
+    resp.start_section("witchshop");
+    resp.add_str("1798416000/1798062782/-1/-1/9/5/51/1796489108/9/91/1797700219/6/61/1797060686/8/81/1796156195/10/101/1795909125/3/31/1798062783/4/41/1796732118/7/71/1797366114/1/11/1797847615/9/0/1/100");
+
+    resp.start_section("itemlevelshop");
+    resp.add_val(4);
+
+    resp.start_section("ownequipmentaveragelevel");
+    resp.add_val(0);
+
+    resp.start_section("questofferitems");
+    resp.add_str("0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/10/0/0/1/0/0/0/4/0/0/3/0/0/18/0/0/0/2/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/0/");
+
+    resp.start_section("storeitemsshakes");
+    resp.add_str("1/0/0/1/0/1/7/3/0/0/2/0/0/69/0/0/0/1/0/1/0/0/1/0/3/9/5/0/0/3/0/0/130/0/0/0/2/0/3/0/0/2/0/56/0/4/0/0/6/0/0/129/1/0/0/4/0/5/0/0/1/0/13/0/4/0/0/2/0/0/81/0/0/0/1/0/1/0/0/1/0/5/7/4/0/0/3/0/0/120/0/0/0/2/0/7/0/0/1/0/25/0/1/0/0/3/0/0/125/0/0/0/2/0/");
+
+    resp.start_section("storeitemsfidget");
+    resp.add_str("8/0/0/5/0/0/0/4/1/0/5/5/0/92/1/0/0/5/0/8/0/0/4/0/0/0/3/0/0/6/0/0/75/1/0/0/4/0/9/0/0/5/0/0/0/5/0/0/2/0/0/50/0/0/0/1/0/8/0/0/1/0/0/0/5/0/0/3/0/0/75/0/0/0/2/0/8/0/0/7/0/0/0/1/0/0/2/0/0/50/0/0/0/1/0/8/0/0/10/0/0/0/3/0/0/6/0/0/75/1/0/0/4/0/");
+
+    resp.start_section("deedshelves(1)");
+    resp.add_val(1);
+
+    resp.start_section("tutorial_game_entry");
+    resp.add_val(1);
+
+    resp.start_section("expeditionrerollcosts");
+    resp.add_str("26/5");
+
+    resp.start_section("sfhomeid");
+    resp.add_str("Q7tGCJhe$r464");
 
     resp.start_section("fortressunits");
-    resp.add_val(13);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(32);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1774760996);
-    resp.add_val(1771054177);
-    resp.add_val(1771054177);
-    resp.add_val(1774761241);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(18);
-    resp.add_val(18);
-    resp.add_val(18);
-
-    resp.start_section("fortressGroupPrice");
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(132000000);
-    resp.add_val(43200000);
-
-    resp.start_section("fortressstorage");
-    resp.add_val(2563619);
-    resp.add_val(854534);
-    resp.add_val(4756824);
-    resp.add_val(4050000);
-    resp.add_val(1350000);
-    resp.add_val(4756824);
-    resp.add_val(165000000);
-    resp.add_val(54000000);
-    resp.add_val(150000);
-    resp.add_val(50000);
-    resp.add_val(440445);
-    resp.add_val(1774758678);
-    resp.add_val(300000000);
-    resp.add_val(100000000);
-    resp.add_val(49500000);
-    resp.add_val(16200000);
-
-    resp.start_section("fortresschances");
-    resp.add_val(10000);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1700);
-    resp.add_val(8300);
-
-    resp.start_section("fortresspricereroll");
-    resp.add_val(35705681);
-
-    resp.start_section("fortressprice");
-    resp.add_val(1296000);
-    resp.add_val(20000);
-    resp.add_val(165000000);
-    resp.add_val(54000000);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(1209600);
-    resp.add_val(3800);
-    resp.add_val(22500000);
-    resp.add_val(15000000);
-    resp.add_val(1209600);
-    resp.add_val(5700);
-    resp.add_val(67500000);
-    resp.add_val(12000000);
-    resp.add_val(1123200);
-    resp.add_val(27000);
-    resp.add_val(50000000);
-    resp.add_val(17500000);
-    resp.add_val(1209600);
-    resp.add_val(13300);
-    resp.add_val(18000000);
-    resp.add_val(24000000);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(0);
-    resp.add_val(720000);
-    resp.add_val(37500);
-    resp.add_val(5760000);
-    resp.add_val(1872000);
-    resp.add_val(1209600);
-    resp.add_val(7600);
-    resp.add_val(45000000);
-    resp.add_val(15000000);
-    resp.add_val(1123200);
-    resp.add_val(270000);
-    resp.add_val(30000000);
-    resp.add_val(14000000);
-    resp.add_val(25200);
-    resp.add_val(255000);
-    resp.add_val(1367500);
-    resp.add_val(450000);
+    resp.add_str("0/0/0/0/0/0/0/0/0/0/0/0/0/0/0");
 
     resp.start_section("deedsandtitlesplayersave");
     resp.add_val(session.player_id);
@@ -1975,86 +1185,4 @@ pub(crate) async fn poll(
     tx.commit().await?;
 
     resp.build()
-}
-
-#[derive(Debug, Clone, Copy)]
-struct DungeonEnemy {
-    monster_name: u16,
-    loot: u8,
-    level: u16,
-    class: u8,
-    element: u8,
-}
-
-fn lookup_dungeon(dungeon_id: usize, is_shadow: bool) -> Vec<DungeonEnemy> {
-    let limit = match dungeon_id {
-        14 if !is_shadow => 100,  // Tower
-        17 if !is_shadow => 40,   // Portal
-        31 if !is_shadow => 1000, // Sandstorm
-        _ => 10,
-    };
-
-    (0..limit)
-        .map(|_floor| DungeonEnemy {
-            monster_name: 1150,
-            loot: 0,
-            level: dungeon_id as u16,
-            class: 1,
-            element: 0,
-        })
-        .collect()
-}
-
-struct DungeonInfo {
-    id: usize,
-    enemy: DungeonEnemy,
-    is_current: bool,
-}
-
-fn calc_dungeon_progress(
-    dungeon_progress: &[i32],
-    is_shadow: bool,
-) -> Vec<DungeonInfo> {
-    let mut dungeon_enemies = Vec::new();
-
-    for (idx, &progress) in dungeon_progress.iter().enumerate() {
-        let dungeon = lookup_dungeon(idx, is_shadow);
-        if progress >= dungeon.len() as i32 || progress < 0 {
-            continue;
-        }
-
-        for offset in &[-2, -1, 0, 1, 2] {
-            let pos = progress + offset;
-            if pos < 0 {
-                continue;
-            }
-            if let Some(enemy) = dungeon.get(pos as usize).copied() {
-                dungeon_enemies.push(DungeonInfo {
-                    id: idx + 1,
-                    enemy,
-                    is_current: *offset == 0,
-                });
-            }
-        }
-    }
-
-    dungeon_enemies
-}
-
-fn add_reward_previews(resp: &mut ResponseBuilder) {
-    for i in 1..=3 {
-        resp.add_val(0);
-        resp.add_val(match i {
-            1 => 400,
-            2 => 123,
-            _ => 999,
-        });
-        let count = 16;
-        resp.add_val(count);
-        // amount of rewards
-        for i in 0..count {
-            resp.add_val(i + 1); // typ
-            resp.add_val(1000); // typ amount
-        }
-    }
 }

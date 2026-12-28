@@ -594,69 +594,110 @@ pub(crate) async fn player_get_hof(
     db: &sqlx::Pool<Sqlite>,
     args: CommandArguments<'_>,
 ) -> Result<ServerResponse, ServerError> {
-    let rank = args.get_int(0, "rank").unwrap_or_default();
+    let rank_arg = args.get_int(0, "rank").unwrap_or_default();
+    let name_arg = args.get_str(1, "name or rank")?;
     let pre = args.get_int(2, "pre").unwrap_or_default();
     let post = args.get_int(3, "post").unwrap_or_default();
-    let name = args.get_str(1, "name or rank");
 
-    let rank = match rank {
-        1.. => rank,
-        _ => {
-            let name = name?;
-            sqlx::query_scalar!(
-                "WITH selected_character AS
-                            (SELECT honor, pid
-                            FROM character
-                            WHERE name = $1 AND world_id = $2)
-                        SELECT
-                            (SELECT count(*)
-                            FROM character
-                            WHERE world_id = $2
-                                AND honor >
-                                (SELECT honor
-                                FROM selected_character)
-                                OR (honor =
-                                    (SELECT honor
-                                    FROM selected_character)
-                                    AND pid <=
-                                    (SELECT pid
-                                    FROM selected_character))) AS rank",
-                name,
-                session.world_id
-            )
-            .fetch_one(db)
-            .await?
-        }
+    let rank = if rank_arg >= 1 {
+        rank_arg
+    } else {
+        sqlx::query_scalar!(
+            "WITH selected_character AS
+                (SELECT honor, pid FROM character WHERE name = $1 AND \
+             world_id = $2)
+             SELECT
+                (SELECT count(*)
+                 FROM character
+                 WHERE world_id = $2
+                   AND (honor >
+                        (SELECT honor FROM selected_character)
+                        OR (honor =
+                            (SELECT honor FROM selected_character)
+                            AND pid <=
+                            (SELECT pid FROM selected_character)))) AS rank",
+            name_arg,
+            session.world_id
+        )
+        .fetch_one(db)
+        .await?
     };
 
     let offset = (rank - pre).max(1) - 1;
-    let limit = (pre + post).min(30);
+    let limit = (pre + post).max(1).min(30);
 
-    let res = sqlx::query!(
-        "SELECT name, level, honor, class
-                     FROM character
-                     WHERE world_id = $3
-                     ORDER BY honor desc, pid asc
-                     LIMIT $2 OFFSET $1",
-        offset,
-        limit,
-        session.world_id,
-    )
-    .fetch_all(db)
-    .await?;
-
-    let mut characters = String::new();
-    for (entry_idx, character) in res.into_iter().enumerate() {
-        characters
-            .write_fmt(format_args!(
-                "{},{},{},{},{},{},{};",
-                offset + entry_idx as i64 + 1,
+    let entries: Vec<(i64, String, String, i64, i64, i64)> = if rank_arg >= 1
+    {
+        let res = sqlx::query!(
+            "SELECT
                 character.name,
-                "",
                 character.level,
                 character.honor,
                 character.class,
-                "bg"
+                (SELECT guild.name
+                 FROM guild_member
+                 JOIN guild ON guild.id = guild_member.guild_id
+                 WHERE guild_member.pid = character.pid) as guild
+             FROM character
+             WHERE world_id = $3
+             ORDER BY honor DESC, pid ASC
+             LIMIT $2 OFFSET $1",
+            offset,
+            limit,
+            session.world_id
+        )
+        .fetch_all(db)
+        .await?;
+        res.into_iter()
+            .enumerate()
+            .map(|(idx, c)| {
+                (
+                    offset + idx as i64 + 1,
+                    c.name,
+                    c.guild.unwrap_or_default(),
+                    c.level,
+                    c.honor,
+                    c.class,
+                )
+            })
+            .collect()
+    } else {
+        let res = sqlx::query!(
+            "SELECT
+                character.name,
+                character.level,
+                character.honor,
+                character.class,
+                (SELECT guild.name
+                 FROM guild_member
+                 JOIN guild ON guild.id = guild_member.guild_id
+                 WHERE guild_member.pid = character.pid) as guild
+             FROM character
+             WHERE name = $1 AND world_id = $2",
+            name_arg,
+            session.world_id
+        )
+        .fetch_optional(db)
+        .await?;
+        res.into_iter()
+            .map(|c| {
+                (
+                    rank,
+                    c.name,
+                    c.guild.unwrap_or_default(),
+                    c.level,
+                    c.honor,
+                    c.class,
+                )
+            })
+            .collect()
+    };
+
+    let mut characters = String::new();
+    for (rank, name, guild, level, honor, class) in entries {
+        characters
+            .write_fmt(format_args!(
+                "{rank},{name},{guild},{level},{honor},{class},;"
             ))
             .map_err(|e| {
                 error!("Error while writing format: {e:?}");

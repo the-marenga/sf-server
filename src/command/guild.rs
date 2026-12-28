@@ -15,35 +15,22 @@ pub(crate) async fn group_get_hof(
     let post = args.get_int(3, "post").unwrap_or_default();
     let _name = args.get_str(1, "name or rank");
 
-    let rank = match rank {
-        1.. => rank,
-        _ => {
-            // TODO:
-            1
-            // let name = name?;
-            // let res = db
-            //     .query(
-            //         "WITH selected_character AS (
-            //              SELECT honor, id FROM character WHERE name = \
-            //          $1
-            //         )
-            //          SELECT
-            //              (SELECT COUNT(*) FROM character WHERE honor > \
-            //          (SELECT honor FROM selected_character)
-            //                  OR (honor = (SELECT honor FROM \
-            //          selected_character)
-            //                      AND id <= (SELECT id FROM \
-            //          selected_character))
-            //              ) AS rank",
-            //         [name],
-            //     )
-            //     .await?;
-            // first_int(res).await?
-        }
-    };
+    let rank = if rank >= 1 { rank } else { 1 };
 
-    let offset = (rank - pre).max(1) - 1;
-    let limit = (pre + post).min(30);
+    let offset = if pre < 0 { 0 } else { (rank - pre - 1).max(0) };
+    let limit = if pre < 0 {
+        post.max(1)
+    } else {
+        (pre + post).max(1)
+    }
+    .min(31);
+
+    let maxrank = sqlx::query_scalar!(
+        "SELECT COUNT(*) FROM guild WHERE world_id = $1",
+        session.world_id
+    )
+    .fetch_one(db)
+    .await?;
 
     let res = sqlx::query!(
         "SELECT
@@ -71,17 +58,19 @@ pub(crate) async fn group_get_hof(
         guilds
             .write_fmt(format_args!(
                 "{},{},{},{},{},{};",
-                entry_idx,
+                offset + entry_idx as i64 + 1,
                 guild.name,
                 guild.leader,
-                guild.honor,
                 guild.membercount,
+                guild.honor,
                 guild.attacking.map_or(0, |_| 1),
             ))
             .unwrap();
     }
 
     ResponseBuilder::default()
+        .start_section("maxrankgroup")
+        .add_val(maxrank)
         .start_section("ranklistgroup.r")
         .add_str(&guilds)
         .build()

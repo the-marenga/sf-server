@@ -118,7 +118,7 @@ async fn redirect_http_to_https() {
 pub const DEFAULT_CRYPTO_ID: &str = "0-00000000000000";
 pub const DEFAULT_SESSION_ID: &str = "00000000000000000000000000000000";
 pub const DEFAULT_CRYPTO_KEY: &str = "[_/$VV&*Qg&)r?~g";
-pub const SERVER_VERSION: u32 = 2008;
+pub const SERVER_VERSION: u32 = 2026;
 
 pub async fn get_db() -> Result<sqlx::Pool<Sqlite>, ServerError> {
     use async_once_cell::OnceCell;
