@@ -1,0 +1,10 @@
+[package]
+name = "sf-protocol"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+base64.workspace = true
+libaes.workspace = true
+sha1.workspace = true
+sf-protocol-macros = { path = "../sf-protocol-macros" }

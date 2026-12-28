@@ -1,0 +1,8 @@
+[package]
+name = "sf-domain"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+sf-data = { path = "../sf-data" }
+thiserror.workspace = true

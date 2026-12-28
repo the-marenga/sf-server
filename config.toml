@@ -1,0 +1,13 @@
+# Local server configuration (all fields optional).
+bind = "127.0.0.1"
+http_port = 6767
+https_port = 6768
+database = "data/sf.db"
+tls_cert = "certs/localhost.crt"
+tls_key = "certs/localhost.key"
+redirect_http = true
+world_ident = ""
+world_name = "Local"
+upstream_base = "https://sfgame.net"
+build_manifest_url = "https://sfgame.net/js/build.json"
+config_json_url = "https://sfgame.net/config.json"
