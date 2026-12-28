@@ -19,17 +19,10 @@ pub async fn forward(req: Request) -> Result<Response, StatusCode> {
         .as_str();
 
     let sfgame_url = || format!("https://sfgame.net{uri}");
-    let playa_cdn_url = || format!("https://cdn.sfgame.net/{uri}");
+    let playa_cdn_url = || format!("https://cdn.sfgame.net{uri}");
+    let privacy_url = || format!("https://sdk.privacy-center.org{uri}");
 
     const INTERNAL_ERR: StatusCode = StatusCode::INTERNAL_SERVER_ERROR;
-
-    if [".webp", ".png", ".jpg"]
-        .into_iter()
-        .any(|a| uri.ends_with(a))
-    {
-        // They CORS allow any origin for images, but block some other stuff
-        return Ok(Redirect::temporary(&sfgame_url()).into_response());
-    }
 
     let client = get_client();
     let get_text = |url: String| async {
@@ -91,12 +84,9 @@ pub async fn forward(req: Request) -> Result<Response, StatusCode> {
                 INTERNAL_ERR
             })?;
 
+        let request_host = request_host(&req).ok_or(INTERNAL_ERR)?;
         for server in servers {
-            let server_host = req
-                .uri()
-                .authority()
-                .map(|a| a.as_str())
-                .ok_or(INTERNAL_ERR)?;
+            let server_host = request_host.as_str();
             let server_url = if !server.ident.is_empty() {
                 format!("{}.{server_host}", server.ident)
             } else {
@@ -111,9 +101,22 @@ pub async fn forward(req: Request) -> Result<Response, StatusCode> {
             });
         }
         Ok(axum::Json(config).into_response())
-    } else {
-        // Just forward whatever the server sends us
-        let Ok(resp) = client.get(sfgame_url()).send().await else {
+    } else if uri == "/" {
+        let host = request_host(&req).ok_or(INTERNAL_ERR)?;
+        let local_origin = format!("https://{host}/");
+        let fixed_framework = get_text(sfgame_url())
+            .await?
+            .replacen("https://sdk.privacy-center.org/", &local_origin, 1);
+        Response::builder()
+            .status(200)
+            .header(CONTENT_TYPE, "text/html; charset=UTF-8")
+            .body(axum::body::Body::from(fixed_framework))
+            .map_err(|e| {
+                error!("Error while building response body: {e:?}");
+                INTERNAL_ERR
+            })
+    } else if uri.contains("loader.js") || uri.starts_with("/sdk/") {
+        let Ok(resp) = client.get(privacy_url()).send().await else {
             return Err(INTERNAL_ERR);
         };
         let mut builder = Response::builder().status(resp.status());
@@ -128,7 +131,40 @@ pub async fn forward(req: Request) -> Result<Response, StatusCode> {
                 error!("Error while building response body: {e:?}");
                 INTERNAL_ERR
             })
+    } else {
+        log::info!("Forwarding: {uri}");
+        // Just forward whatever the server sends us
+        let Ok(resp) = client.get(sfgame_url()).send().await else {
+            return Err(INTERNAL_ERR);
+        };
+        if !resp.status().is_success() {
+            error!("Could not forward: {uri}");
+        }
+        let mut builder = Response::builder().status(resp.status());
+        for (key, value) in resp.headers().iter() {
+            builder = builder.header(key, value);
+        }
+        // We to this stream thing here in case there are large assets, that
+        // would obliterate any simple "write to memory, then send out" logic
+        builder
+            .body(axum::body::Body::from_stream(resp.bytes_stream()))
+            .map_err(|e| {
+                error!("Error while building response body: {e:?}");
+                INTERNAL_ERR
+            })
     }
+}
+
+fn request_host(req: &Request) -> Option<String> {
+    req.uri()
+        .authority()
+        .map(|a| a.as_str().to_string())
+        .or_else(|| {
+            req.headers()
+                .get(axum::http::header::HOST)
+                .and_then(|h| h.to_str().ok())
+                .map(str::to_string)
+        })
 }
 
 /// Using one client allows it to reuse some connection stuff, instead of

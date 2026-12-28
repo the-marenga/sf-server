@@ -2,16 +2,17 @@ use command::{CommandArguments, Portrait, poll};
 use fastrand::Rng;
 use num_traits::FromPrimitive;
 use request::Session;
-use sf_api::{
-    gamestate::{
-        character::{Class, Gender, Race},
-        tavern::{ExpeditionThing, Location},
-    },
-    misc::{HASH_CONST, sha1_hash},
+use sf_api::gamestate::{
+    character::{Class, Gender, Race},
+    tavern::{ExpeditionThing, Location},
 };
 use sqlx::Sqlite;
 
-use crate::{misc::OptionGet, *};
+use crate::{
+    crypto::{HASH_CONST, sha1_hash},
+    misc::OptionGet,
+    *,
+};
 
 pub(crate) async fn account_check(
     db: &sqlx::Pool<Sqlite>,
@@ -113,21 +114,6 @@ pub(crate) async fn account_create(
     .fetch_one(&mut *tx)
     .await?;
 
-    for _ in 0..2 {
-        let alu = [5, 10, 15, 20][fastrand::usize(0..4)] * 60;
-        sqlx::query_scalar!(
-            "INSERT INTO Expedition
-                (target, alu_sec, location_1, location_2)
-                VALUES ($1, $2, $3, $4)",
-            ExpeditionThing::BrokenSword as i32,
-            alu,
-            Location::SprawlingJungle as i32,
-            Location::SkullIsland as i32
-        )
-        .execute(&mut *tx)
-        .await?;
-    }
-
     sqlx::query_scalar!("INSERT INTO BAG (pid) VALUES ($1)", pid)
         .execute(&mut *tx)
         .await?;
@@ -202,6 +188,28 @@ pub(crate) async fn account_create(
         attr_upgrades,
         mail,
         crypto_key
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    for _ in 0..2 {
+        let alu = [5, 10, 15, 20][fastrand::usize(0..4)] * 60;
+        sqlx::query!(
+            "INSERT INTO Expedition
+                (pid, target, alu_sec, location_1, location_2)
+                VALUES ($1, $2, $3, $4, $5)",
+            pid,
+            ExpeditionThing::BrokenSword as i32,
+            alu,
+            Location::SprawlingJungle as i32,
+            Location::SkullIsland as i32
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    sqlx::query!(
+        "INSERT INTO UserSetting (pid, lang) VALUES ($1, $2)", pid, "en",
     )
     .execute(&mut *tx)
     .await?;
@@ -293,9 +301,9 @@ pub(crate) async fn account_login(
 
     let correct_full_hash = sha1_hash(&format!("{pwhash}{login_count}"));
 
-    // if correct_full_hash != full_hash {
-    //     Err(ServerError::WrongPassword)?;
-    // }
+    if correct_full_hash != full_hash {
+        Err(ServerError::WrongPassword)?;
+    }
 
     let session_id: String = (0..DEFAULT_SESSION_ID.len())
         .map(|_| rng.alphanumeric())

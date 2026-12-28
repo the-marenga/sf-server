@@ -1,13 +1,14 @@
 use clap::{Parser, Subcommand};
 use num_traits::FromPrimitive;
-use sf_api::{
-    gamestate::character::Class,
-    misc::{HASH_CONST, sha1_hash},
-};
+use sf_api::gamestate::character::Class;
 use sqlx::Sqlite;
 
 use super::{ServerError, ServerResponse, update::poll};
-use crate::{misc::OptionGet, request::Session};
+use crate::{
+    crypto::{HASH_CONST, sha1_hash},
+    misc::OptionGet,
+    request::Session,
+};
 
 #[derive(Debug, Parser)]
 #[command(about, version, no_binary_name(true))]

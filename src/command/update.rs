@@ -119,7 +119,7 @@ pub(crate) async fn poll(
          NATURAL JOIN portrait
          JOIN quest as q1 on tavern.quest1 = q1.id
          JOIN quest as q2 on tavern.quest2 = q2.id
-         JOIN quest as q3 on tavern.quest2 = q3.id
+         JOIN quest as q3 on tavern.quest3 = q3.id
          WHERE character.pid = $1",
         session.player_id
     )

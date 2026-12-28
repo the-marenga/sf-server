@@ -13,6 +13,7 @@ use sqlx::{Sqlite, sqlite::SqlitePoolOptions};
 use crate::response::*;
 
 pub mod command;
+pub mod crypto;
 pub mod frontend;
 pub mod misc;
 pub mod request;

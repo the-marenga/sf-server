@@ -3,11 +3,10 @@ use std::collections::HashMap;
 use axum::{extract::Query, response::Response};
 use base64::Engine;
 use log::error;
-use sf_api::misc::decrypt_server_request;
-
 use crate::{
     DEFAULT_CRYPTO_ID, DEFAULT_CRYPTO_KEY, DEFAULT_SESSION_ID, ServerError,
     command::{CommandArguments, handle_command},
+    crypto::decrypt_server_request,
     get_db,
     misc::OptionGet,
 };
