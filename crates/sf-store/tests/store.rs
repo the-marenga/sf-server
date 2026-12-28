@@ -72,7 +72,8 @@ async fn create_login_snapshot_and_quest_flow() {
     assert_eq!(snapshot.character.mushrooms, 30);
     assert_eq!(snapshot.character.class, 13);
     assert_eq!(snapshot.expeditions.len(), 2);
-    assert_eq!(snapshot.quests[0].monster, 139);
+    assert!(sf_data::QUEST_MONSTERS.contains(&snapshot.quests[0].monster));
+    assert!(snapshot.quests.iter().all(|q| q.item.is_some()));
 
     let now = 1_800_000_000;
     store.start_quest(login.id, 1, now).await.unwrap();
@@ -83,11 +84,18 @@ async fn create_login_snapshot_and_quest_flow() {
         .finish_quest(login.id, snapshot.activity.busy_until + 1)
         .await
         .unwrap();
-    assert_eq!(finished.silver, 100);
-    assert_eq!(finished.xp, 100);
+    assert!(finished.silver > 0);
+    assert!(finished.xp > 0);
+    assert!(finished.item_template_id.is_some());
     let snapshot = store.load_poll_snapshot(login.id).await.unwrap();
     assert_eq!(snapshot.activity.typ, 0);
-    assert_eq!(snapshot.character.silver, 200);
+    assert_eq!(snapshot.character.silver, 100 + finished.silver);
+    assert_eq!(snapshot.items.len(), 1);
+    let item = &snapshot.items[0];
+    assert_eq!(item.container, "bag");
+    assert_eq!(item.slot, 0);
+    assert!(item.item_type > 0);
+    assert!(snapshot.quests.iter().all(|q| q.item.is_some()));
 
     let (chars, guilds) = store.world_counts(world_id).await.unwrap();
     assert_eq!((chars, guilds), (1, 0));

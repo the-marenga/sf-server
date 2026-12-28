@@ -152,3 +152,192 @@ pub fn xp_for_next_level(level: i64) -> i64 {
         .and_then(|idx: usize| LOOKUP.get(idx).copied())
         .unwrap_or(1_500_000_000)
 }
+
+pub const BAG_SLOTS: i64 = 5;
+pub const EQUIPMENT_SLOTS: i64 = 10;
+
+pub const QUEST_MONSTERS: &[i64] = &[91, 45, 132, 84, 60, 31, 15, 21, 26, 38];
+pub const QUEST_LOCATIONS: &[i64] = &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+pub const QUEST_LENGTHS: &[i64] = &[60, 120, 180];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ItemTemplate {
+    pub id: i64,
+    pub item_type: i64,
+    pub base_model_id: i64,
+    pub value1: i64,
+    pub value2: i64,
+    pub silver: i64,
+    pub mushrooms: i64,
+    pub required_level: i64,
+    pub atr_typ1: i64,
+    pub atr_val1: i64,
+    pub atr_typ2: i64,
+    pub atr_val2: i64,
+    pub atr_typ3: i64,
+    pub atr_val3: i64,
+}
+
+/// Minimal starter catalog. Static content lives here, never in SQLite.
+pub const ITEM_TEMPLATES: &[ItemTemplate] = &[
+    ItemTemplate {
+        id: 1,
+        item_type: 1, // weapon
+        base_model_id: 11,
+        value1: 5, // min damage
+        value2: 8, // max damage
+        silver: 50,
+        mushrooms: 0,
+        required_level: 1,
+        atr_typ1: 1,
+        atr_val1: 1,
+        atr_typ2: 0,
+        atr_val2: 0,
+        atr_typ3: 0,
+        atr_val3: 0,
+    },
+    ItemTemplate {
+        id: 2,
+        item_type: 2, // shield
+        base_model_id: 21,
+        value1: 5, // block chance
+        value2: 0,
+        silver: 40,
+        mushrooms: 0,
+        required_level: 1,
+        atr_typ1: 4,
+        atr_val1: 1,
+        atr_typ2: 0,
+        atr_val2: 0,
+        atr_typ3: 0,
+        atr_val3: 0,
+    },
+    ItemTemplate {
+        id: 3,
+        item_type: 3, // breastplate
+        base_model_id: 31,
+        value1: 5, // armor
+        value2: 0,
+        silver: 45,
+        mushrooms: 0,
+        required_level: 1,
+        atr_typ1: 1,
+        atr_val1: 2,
+        atr_typ2: 0,
+        atr_val2: 0,
+        atr_typ3: 0,
+        atr_val3: 0,
+    },
+    ItemTemplate {
+        id: 4,
+        item_type: 4, // footwear
+        base_model_id: 41,
+        value1: 2,
+        value2: 0,
+        silver: 30,
+        mushrooms: 0,
+        required_level: 1,
+        atr_typ1: 2,
+        atr_val1: 1,
+        atr_typ2: 0,
+        atr_val2: 0,
+        atr_typ3: 0,
+        atr_val3: 0,
+    },
+    ItemTemplate {
+        id: 5,
+        item_type: 5, // gloves
+        base_model_id: 51,
+        value1: 2,
+        value2: 0,
+        silver: 30,
+        mushrooms: 0,
+        required_level: 1,
+        atr_typ1: 2,
+        atr_val1: 1,
+        atr_typ2: 0,
+        atr_val2: 0,
+        atr_typ3: 0,
+        atr_val3: 0,
+    },
+    ItemTemplate {
+        id: 6,
+        item_type: 6, // hat
+        base_model_id: 61,
+        value1: 3,
+        value2: 0,
+        silver: 35,
+        mushrooms: 0,
+        required_level: 1,
+        atr_typ1: 3,
+        atr_val1: 1,
+        atr_typ2: 0,
+        atr_val2: 0,
+        atr_typ3: 0,
+        atr_val3: 0,
+    },
+    ItemTemplate {
+        id: 7,
+        item_type: 7, // belt
+        base_model_id: 71,
+        value1: 1,
+        value2: 0,
+        silver: 25,
+        mushrooms: 0,
+        required_level: 1,
+        atr_typ1: 4,
+        atr_val1: 1,
+        atr_typ2: 0,
+        atr_val2: 0,
+        atr_typ3: 0,
+        atr_val3: 0,
+    },
+    ItemTemplate {
+        id: 8,
+        item_type: 8, // amulet
+        base_model_id: 81,
+        value1: 0,
+        value2: 0,
+        silver: 60,
+        mushrooms: 0,
+        required_level: 1,
+        atr_typ1: 5,
+        atr_val1: 2,
+        atr_typ2: 0,
+        atr_val2: 0,
+        atr_typ3: 0,
+        atr_val3: 0,
+    },
+    ItemTemplate {
+        id: 9,
+        item_type: 9, // ring
+        base_model_id: 91,
+        value1: 0,
+        value2: 0,
+        silver: 55,
+        mushrooms: 0,
+        required_level: 1,
+        atr_typ1: 3,
+        atr_val1: 2,
+        atr_typ2: 0,
+        atr_val2: 0,
+        atr_typ3: 0,
+        atr_val3: 0,
+    },
+];
+
+pub fn item_template(id: i64) -> Option<&'static ItemTemplate> {
+    ITEM_TEMPLATES.iter().find(|t| t.id == id)
+}
+
+pub fn item_templates_for_level(level: i64) -> Vec<&'static ItemTemplate> {
+    let eligible: Vec<_> = ITEM_TEMPLATES
+        .iter()
+        .filter(|t| t.required_level <= level)
+        .collect();
+    if eligible.is_empty() {
+        ITEM_TEMPLATES.iter().collect()
+    } else {
+        eligible
+    }
+}

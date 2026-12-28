@@ -25,6 +25,8 @@ The workspace separates four concerns:
    - Poll rendering is split into pure section writers under `poll/`:
      - `header.rs`, `character.rs`, `resources.rs`, `tavern.rs`, `expeditions.rs` use typed `#[derive(WireShape, WireSection)]` structs.
      - `static_sections.rs` holds versioned protocol defaults for client 32.700 in one declaration-ordered table.
+     - `items.rs` renders equipment, backpack and quest reward preview sections from `character_items` rows merged with the static item template catalog.
+     - Quest rewards/rerolls live in `sf-store::finish_quest`: earned reward items are inserted into free bag slots and the three tavern quests are regenerated with fresh catalog offers.
    - `PollCache` keeps an in-memory per-session map of section value hashes. Login and full snapshot responses record every hash; `Poll` emits mandatory sections plus any section whose hash changed. On restart/missing cache, the next Poll returns a full snapshot and repopulates the cache.
 
 ## Request flow

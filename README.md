@@ -33,7 +33,7 @@ Then open <https://localhost:6768/> in Chrome. The launcher uses the official Un
 `config.toml` is optional; defaults are in `crates/sf-server/src/config.rs`. Fields:
 
 - `bind` (`127.0.0.1`), `http_port` (`6767`), `https_port` (`6768`)
-- `database` (`data/sf.db`) — SQLite file, created and migrated automatically
+- `database` (`data/sf.db`) — SQLite file, created and migrated automatically (embedded migrations include item instances and quest state)
 - `tls_cert`, `tls_key` — PEM files from `scripts/dev-cert.sh`
 - `redirect_http` — redirect HTTP to HTTPS on `http_port`
 - `world_ident`, `world_name` — default seeded world
@@ -57,6 +57,6 @@ node scripts/smoke-client.mjs
 
 ## Feature scope
 
-Implemented: account check/create/login/delete, settings, login snapshot + delta Poll, portrait/tutorial/description/mount, tavern quests, expeditions, player/group Hall of Fame, scrapbook/Helpshift/Twitch stubs, pending reward stub.
+Implemented: account check/create/login/delete, settings, login snapshot + delta Poll, portrait/tutorial/description/mount, tavern quests with generated offers/rerolls and item rewards, character inventory/equipment rendering backed by SQLite + the static item catalog (`sf-data`), expeditions, player/group Hall of Fame, scrapbook/Helpshift/Twitch stubs, pending reward stub.
 
 Removed or stubbed: arena, world boss, whisper cheat/debug commands, legacy equipment/shop mutation commands.

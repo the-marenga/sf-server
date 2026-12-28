@@ -6,8 +6,8 @@ use std::{
 use rand::{Rng, distributions::Alphanumeric};
 use sf_domain::{
     ActiveExpeditionData, ActivityData, CharacterData, ExpeditionData,
-    PollSnapshot, Portrait, PortraitData, QuestData, Session, SettingsData,
-    TavernData,
+    ItemInstanceData, PollSnapshot, Portrait, PortraitData, QuestData, Session,
+    SettingsData, TavernData,
 };
 use sqlx::{
     Row, SqlitePool,
@@ -68,6 +68,40 @@ pub struct FinishQuestResult {
     pub monster: i64,
     pub level: i64,
     pub experience: i64,
+    pub item_template_id: Option<i64>,
+}
+
+struct QuestOffer {
+    monster: i64,
+    location: i64,
+    length: i64,
+    xp: i64,
+    silver: i64,
+    mushrooms: i64,
+    item: Option<i64>,
+}
+
+fn roll_quest_offer(level: i64) -> QuestOffer {
+    let mut rng = rand::thread_rng();
+    let monster = sf_data::QUEST_MONSTERS
+        [rng.gen_range(0..sf_data::QUEST_MONSTERS.len())];
+    let location = sf_data::QUEST_LOCATIONS
+        [rng.gen_range(0..sf_data::QUEST_LOCATIONS.len())];
+    let base_len =
+        sf_data::QUEST_LENGTHS[rng.gen_range(0..sf_data::QUEST_LENGTHS.len())];
+    let templates = sf_data::item_templates_for_level(level);
+    let item = templates
+        .get(rng.gen_range(0..templates.len().max(1)))
+        .map(|t| t.id);
+    QuestOffer {
+        monster,
+        location,
+        length: base_len + (level - 1).max(0) * 5,
+        xp: 80 + level * 40 + rng.gen_range(0..20),
+        silver: 80 + level * 30 + rng.gen_range(0..20),
+        mushrooms: i64::from(rng.gen_bool(0.2)),
+        item,
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -255,13 +289,21 @@ impl Store {
 
         let mut quest_ids = [0i64; 3];
         for (idx, slot) in (1..=3).enumerate() {
+            let offer = roll_quest_offer(1);
             quest_ids[idx] = sqlx::query_scalar::<_, i64>(
                 "INSERT INTO quests
-                 (character_id, slot, flavor1, flavor2, monster, location, length, xp, silver, mushrooms)
-                 VALUES (?, ?, 1, 1, 139, 1, 60, 100, 100, 1) RETURNING id",
+                 (character_id, slot, flavor1, flavor2, monster, location, length, xp, silver, mushrooms, item)
+                 VALUES (?, ?, 1, 1, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
             )
             .bind(id)
             .bind(slot)
+            .bind(offer.monster)
+            .bind(offer.location)
+            .bind(offer.length)
+            .bind(offer.xp)
+            .bind(offer.silver)
+            .bind(offer.mushrooms)
+            .bind(offer.item)
             .fetch_one(&mut *tx)
             .await?;
         }
@@ -449,7 +491,19 @@ impl Store {
                     (SELECT COUNT(*) FROM characters x
                      WHERE x.world_id = c.world_id
                        AND (x.honor > c.honor OR (x.honor = c.honor AND x.id <= c.id))) AS rank,
-                    (SELECT COUNT(*) FROM characters x WHERE x.world_id = c.world_id) AS max_rank
+                    (SELECT COUNT(*) FROM characters x WHERE x.world_id = c.world_id) AS max_rank,
+                    COALESCE((SELECT json_group_array(json_object(
+                        'id', ci.id, 'container', ci.container, 'slot', ci.slot,
+                        'item_type', ci.item_type, 'gem_type', ci.gem_type,
+                        'enchantment', ci.enchantment, 'model_id', ci.model_id,
+                        'effect_value', ci.effect_value, 'value1', ci.value1, 'value2', ci.value2,
+                        'atr_typ1', ci.atr_typ1, 'atr_val1', ci.atr_val1,
+                        'atr_typ2', ci.atr_typ2, 'atr_val2', ci.atr_val2,
+                        'atr_typ3', ci.atr_typ3, 'atr_val3', ci.atr_val3,
+                        'silver', ci.silver, 'mushrooms', ci.mushrooms,
+                        'upgrade_count', ci.upgrade_count, 'gem_power', ci.gem_power,
+                        'quality', ci.quality, 'is_washed', ci.is_washed))
+                        FROM character_items ci WHERE ci.character_id = c.id), '[]') AS items_json
              FROM characters c
              JOIN portraits p ON p.character_id = c.id
              JOIN character_attributes at ON at.character_id = c.id
@@ -539,6 +593,47 @@ impl Store {
                 reward3_amount: row.try_get("ae_r3a").unwrap_or(0),
             });
 
+        let items_json: String = row.try_get("items_json")?;
+        let mut items = Vec::new();
+        if let Ok(values) =
+            serde_json::from_str::<serde_json::Value>(&items_json)
+            && let Some(arr) = values.as_array()
+        {
+            for item in arr {
+                let get_i = |name: &str| {
+                    item.get(name).and_then(|v| v.as_i64()).unwrap_or(0)
+                };
+                items.push(ItemInstanceData {
+                    id: get_i("id"),
+                    container: item
+                        .get("container")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("bag")
+                        .to_string(),
+                    slot: get_i("slot"),
+                    item_type: get_i("item_type"),
+                    gem_type: get_i("gem_type"),
+                    enchantment: get_i("enchantment"),
+                    model_id: get_i("model_id"),
+                    effect_value: get_i("effect_value"),
+                    value1: get_i("value1"),
+                    value2: get_i("value2"),
+                    atr_typ1: get_i("atr_typ1"),
+                    atr_val1: get_i("atr_val1"),
+                    atr_typ2: get_i("atr_typ2"),
+                    atr_val2: get_i("atr_val2"),
+                    atr_typ3: get_i("atr_typ3"),
+                    atr_val3: get_i("atr_val3"),
+                    silver: get_i("silver"),
+                    mushrooms: get_i("mushrooms"),
+                    upgrade_count: get_i("upgrade_count"),
+                    gem_power: get_i("gem_power"),
+                    quality: get_i("quality"),
+                    is_washed: get_i("is_washed"),
+                });
+            }
+        }
+
         Ok(PollSnapshot {
             character: CharacterData {
                 id: get("id")?,
@@ -607,6 +702,7 @@ impl Store {
                 lang: row.try_get("lang")?,
                 quest_pref: row.try_get("quest_pref")?,
             },
+            items,
         })
     }
 
@@ -788,13 +884,13 @@ impl Store {
         let mut tx = self.pool.begin().await?;
         let row = sqlx::query(
             "SELECT a.typ, a.sub_type, a.busy_until,
-                    c.level, c.experience,
+                    c.level, c.experience, c.class,
                     q1.location AS q1_loc, q1.monster AS q1_mon, q1.xp AS q1_xp,
-                    q1.silver AS q1_silver, q1.mushrooms AS q1_mush,
+                    q1.silver AS q1_silver, q1.mushrooms AS q1_mush, q1.item AS q1_item,
                     q2.location AS q2_loc, q2.monster AS q2_mon, q2.xp AS q2_xp,
-                    q2.silver AS q2_silver, q2.mushrooms AS q2_mush,
+                    q2.silver AS q2_silver, q2.mushrooms AS q2_mush, q2.item AS q2_item,
                     q3.location AS q3_loc, q3.monster AS q3_mon, q3.xp AS q3_xp,
-                    q3.silver AS q3_silver, q3.mushrooms AS q3_mush
+                    q3.silver AS q3_silver, q3.mushrooms AS q3_mush, q3.item AS q3_item
              FROM characters c
              JOIN activities a ON a.character_id = c.id
              JOIN taverns t ON t.character_id = c.id
@@ -843,6 +939,10 @@ impl Store {
         };
         let level: i64 = row.try_get("level")?;
         let experience: i64 = row.try_get("experience")?;
+        let class: i64 = row.try_get("class")?;
+        let item_col = format!("{prefix}_item");
+        let item_template_id =
+            row.try_get::<Option<i64>, _>(item_col.as_str())?;
         let (new_level, new_xp) =
             sf_domain::apply_experience(level, experience, xp);
         let honor = 10;
@@ -864,6 +964,69 @@ impl Store {
         .bind(character_id)
         .execute(&mut *tx)
         .await?;
+        if let Some(template_id) = item_template_id
+            && let Some(template) = sf_data::item_template(template_id)
+        {
+            let used_rows = sqlx::query(
+                "SELECT slot FROM character_items WHERE character_id = ? AND container = 'bag'",
+            )
+            .bind(character_id)
+            .fetch_all(&mut *tx)
+            .await?;
+            let used: Vec<i64> = used_rows
+                .into_iter()
+                .map(|row| row.try_get("slot"))
+                .collect::<Result<_, _>>()?;
+            let free =
+                (0..sf_data::BAG_SLOTS).find(|slot| !used.contains(slot));
+            if let Some(slot) = free {
+                let model_id = class.saturating_sub(1).max(0) * 1000
+                    + template.base_model_id;
+                sqlx::query(
+                    "INSERT INTO character_items
+                     (character_id, container, slot, item_type, gem_type, enchantment, model_id,
+                      effect_value, value1, value2, atr_typ1, atr_val1, atr_typ2, atr_val2,
+                      atr_typ3, atr_val3, silver, mushrooms, upgrade_count, gem_power, quality, is_washed)
+                     VALUES (?, 'bag', ?, ?, 0, 0, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0)",
+                )
+                .bind(character_id)
+                .bind(slot)
+                .bind(template.item_type)
+                .bind(model_id)
+                .bind(template.value1)
+                .bind(template.value2)
+                .bind(template.atr_typ1)
+                .bind(template.atr_val1)
+                .bind(template.atr_typ2)
+                .bind(template.atr_val2)
+                .bind(template.atr_typ3)
+                .bind(template.atr_val3)
+                .bind(template.silver)
+                .bind(template.mushrooms)
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+        for slot in 1..=3 {
+            let offer = roll_quest_offer(new_level);
+            sqlx::query(
+                "UPDATE quests SET flavor1 = 1, flavor2 = 1, monster = ?, location = ?,
+                 length = ?, xp = ?, silver = ?, mushrooms = ?, item = ?
+                 WHERE character_id = ? AND slot = ?",
+            )
+            .bind(offer.monster)
+            .bind(offer.location)
+            .bind(offer.length)
+            .bind(offer.xp)
+            .bind(offer.silver)
+            .bind(offer.mushrooms)
+            .bind(offer.item)
+            .bind(character_id)
+            .bind(slot)
+            .execute(&mut *tx)
+            .await?;
+        }
+
         tx.commit().await?;
         Ok(FinishQuestResult {
             silver,
@@ -874,6 +1037,7 @@ impl Store {
             monster,
             level: new_level,
             experience: new_xp,
+            item_template_id,
         })
     }
 

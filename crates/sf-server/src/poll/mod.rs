@@ -1,6 +1,7 @@
 pub mod character;
 pub mod expeditions;
 pub mod header;
+pub mod items;
 pub mod resources;
 pub mod static_sections;
 pub mod tavern;
@@ -37,6 +38,9 @@ pub fn compose_full(
     header::push_header(&mut resp, session, tracking);
 
     resp.push(&CharacterSaveSection::from_snapshot(snapshot));
+    resp.push(&items::EquipmentSection::from_snapshot(snapshot));
+    resp.push(&items::BackpackSection::from_snapshot(snapshot));
+    resp.push(&items::QuestItemsSection::from_snapshot(snapshot));
     resp.push(&ResourcesSection::from_snapshot(snapshot));
     resp.push(&PotionsSection::from_snapshot(snapshot));
     resp.push(&UserSettingsSection::from_snapshot(snapshot));
@@ -223,6 +227,41 @@ mod tests {
                 .collect();
         let missing: Vec<_> = official_keys.difference(&our_keys).collect();
         assert!(missing.is_empty(), "missing official keys: {missing:?}");
+    }
+
+    #[test]
+    fn item_sections_match_official_shapes() {
+        use crate::poll::items::{
+            BackpackSection, EquipmentSection, QuestItemsSection,
+        };
+        use sf_protocol::wire::ResponseSection;
+
+        let snapshot = PollSnapshot::default();
+        let equipment = EquipmentSection::from_snapshot(&snapshot);
+        let backpack = BackpackSection::from_snapshot(&snapshot);
+        let quest_items = QuestItemsSection::from_snapshot(&snapshot);
+
+        let official_equipment =
+            section_value(OFFICIAL_LOGIN, "ownplayersaveequipment");
+        let official_backpack = section_value(OFFICIAL_LOGIN, "backpack");
+        let official_quest_items =
+            section_value(OFFICIAL_LOGIN, "questofferitems");
+
+        assert_eq!(
+            equipment.value().split('/').count(),
+            official_equipment.split('/').count()
+        );
+        assert_eq!(
+            backpack.value().split('/').count(),
+            official_backpack.split('/').count()
+        );
+        assert_eq!(
+            quest_items.value().split('/').count(),
+            official_quest_items.split('/').count()
+        );
+        assert!(equipment.value().ends_with('/'));
+        assert!(backpack.value().ends_with('/'));
+        assert!(quest_items.value().ends_with('/'));
     }
 
     #[test]

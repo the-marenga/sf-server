@@ -160,6 +160,32 @@ pub struct ActiveExpeditionData {
 }
 
 #[derive(Debug, Clone, Default)]
+pub struct ItemInstanceData {
+    pub id: i64,
+    pub container: String,
+    pub slot: i64,
+    pub item_type: i64,
+    pub gem_type: i64,
+    pub enchantment: i64,
+    pub model_id: i64,
+    pub effect_value: i64,
+    pub value1: i64,
+    pub value2: i64,
+    pub atr_typ1: i64,
+    pub atr_val1: i64,
+    pub atr_typ2: i64,
+    pub atr_val2: i64,
+    pub atr_typ3: i64,
+    pub atr_val3: i64,
+    pub silver: i64,
+    pub mushrooms: i64,
+    pub upgrade_count: i64,
+    pub gem_power: i64,
+    pub quality: i64,
+    pub is_washed: i64,
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct SettingsData {
     pub lang: String,
     pub quest_pref: String,
@@ -175,6 +201,7 @@ pub struct PollSnapshot {
     pub expeditions: Vec<ExpeditionData>,
     pub active_expedition: Option<ActiveExpeditionData>,
     pub settings: SettingsData,
+    pub items: Vec<ItemInstanceData>,
 }
 
 impl PollSnapshot {

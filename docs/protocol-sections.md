@@ -14,6 +14,7 @@ Positional values use `/` separators inside a `key:value` section. Sections are 
 | `usersettings` | `poll/resources.rs::UserSettingsSection` | 8 fields: language, quest preference |
 | `adventure` | `poll/tavern.rs::AdventureSection` | 2 header fields + 3 quests × 7 fields |
 | `expeditions` | `poll/expeditions.rs::ExpeditionsSection` | `Vec` of 8-field expedition entries |
+| `ownplayersaveequipment`, `backpack`, `questofferitems` | `poll/items.rs` | 19-field `ItemWire` per slot (10 equipment, 5 bag, 3 quest previews) + trailing slash; backed by `character_items` and `sf-data::ITEM_TEMPLATES` |
 | `expeditionstate` / `expeditioncrossroad` / `expeditionmonster` / `expeditionhalftime` | `poll/expeditions.rs::push_active_expedition` | emitted only while an expedition is active |
 | `ownplayername.r`, `owndescription.s`, `maxrank`, `timestamp`, `events` | `poll/mod.rs::compose_full` | dynamic header/meta fields |
 | `fortressunits` | static defaults | official empty-unit payload |
