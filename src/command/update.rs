@@ -6,7 +6,9 @@ use super::{
     ResponseBuilder, ServerError, ServerResponse, in_seconds, now,
     xp_for_next_level,
 };
-use crate::{SERVER_VERSION, request::Session};
+use crate::{
+    PREREGISTER_END, PREREGISTER_START, SERVER_VERSION, request::Session,
+};
 
 pub(crate) async fn poll(
     session: Session,
@@ -18,8 +20,8 @@ pub(crate) async fn poll(
         .start_section("serverversion")
         .add_val(SERVER_VERSION)
         .start_section("preregister")
-        .add_val(now())
-        .add_val(in_seconds(60 * 60 * 24 * 30))
+        .add_val(PREREGISTER_START)
+        .add_val(PREREGISTER_END)
         .add_str("Europe")
         .add_str("Berlin")
         .skip_key();

@@ -7,7 +7,10 @@ use player::*;
 use sqlx::Sqlite;
 use update::poll;
 
-use crate::{SERVER_VERSION, request::Session, response::*};
+use crate::{
+    PREREGISTER_END, PREREGISTER_START, SERVER_VERSION, request::Session,
+    response::*,
+};
 
 mod account;
 mod debug;
@@ -140,8 +143,8 @@ async fn get_server_version(
         .start_section("serverversion")
         .add_val(SERVER_VERSION)
         .start_section("preregister")
-        .add_val(now())
-        .add_val(now())
+        .add_val(PREREGISTER_START)
+        .add_val(PREREGISTER_END)
         .add_str("Europe")
         .add_str("Berlin")
         .start_section("timestamp")

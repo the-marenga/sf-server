@@ -119,6 +119,10 @@ pub const DEFAULT_CRYPTO_ID: &str = "0-00000000000000";
 pub const DEFAULT_SESSION_ID: &str = "00000000000000000000000000000000";
 pub const DEFAULT_CRYPTO_KEY: &str = "[_/$VV&*Qg&)r?~g";
 pub const SERVER_VERSION: u32 = 2026;
+/// Preregistration window shown by the official client. Both are in the past
+/// so the client does not enter the "starting soon" countdown state.
+pub const PREREGISTER_START: i64 = 1794564000;
+pub const PREREGISTER_END: i64 = 1795190400;
 
 pub async fn get_db() -> Result<sqlx::Pool<Sqlite>, ServerError> {
     use async_once_cell::OnceCell;

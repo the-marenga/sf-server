@@ -1,4 +1,4 @@
-use command::{CommandArguments, Portrait, in_seconds, now, poll};
+use command::{CommandArguments, Portrait, poll};
 use fastrand::Rng;
 use num_traits::FromPrimitive;
 use request::Session;
@@ -35,8 +35,8 @@ pub(crate) async fn account_check(
             .start_section("serverversion")
             .add_val(SERVER_VERSION)
             .start_section("preregister")
-            .add_val(now())
-            .add_val(in_seconds(60 * 60 * 24 * 30))
+            .add_val(PREREGISTER_START)
+            .add_val(PREREGISTER_END)
             .add_str("Europe")
             .add_str("Berlin")
             .build(),
