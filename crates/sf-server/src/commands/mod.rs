@@ -3,6 +3,7 @@ pub mod arena;
 pub mod character;
 pub mod expeditions;
 pub mod hall_of_fame;
+pub mod items;
 pub mod social;
 pub mod system;
 pub mod tavern;
@@ -65,6 +66,7 @@ pub fn map_store_error(error: StoreError) -> GameError {
         StoreError::CharacterExists => GameError::CharacterExists,
         StoreError::NotEnoughMoney => GameError::NotEnoughMoney,
         StoreError::StillBusy => GameError::StillBusy,
+        StoreError::BadRequest => GameError::BadRequest,
         StoreError::NotFound => GameError::InvalidAuth,
         other => {
             tracing::error!("internal store error: {other}");
@@ -116,6 +118,8 @@ enum Command {
     PlayerArenaEnemy,
     PlayerArenaFight,
     PlayerLookAt,
+    PlayerItemMove,
+    PlayerNewWares,
     ExpeditionStart,
     PlayerGetHallOfFame,
     GroupGetHallOfFame,
@@ -145,6 +149,8 @@ impl Command {
             "PlayerArenaEnemy" => Self::PlayerArenaEnemy,
             "PlayerArenaFight" => Self::PlayerArenaFight,
             "PlayerLookAt" => Self::PlayerLookAt,
+            "PlayerItemMove" => Self::PlayerItemMove,
+            "PlayerNewWares" => Self::PlayerNewWares,
             "ExpeditionStart" => Self::ExpeditionStart,
             "PlayerGetHallOfFame" => Self::PlayerGetHallOfFame,
             "GroupGetHallOfFame" => Self::GroupGetHallOfFame,
@@ -215,6 +221,12 @@ pub async fn dispatch(
         }
         Command::PlayerLookAt => {
             social::player_look_at(state, &session, &args).await?
+        }
+        Command::PlayerItemMove => {
+            items::player_item_move(state, &session, &args).await?
+        }
+        Command::PlayerNewWares => {
+            items::player_new_wares(state, &session, &args).await?
         }
         Command::ExpeditionStart => {
             expeditions::player_start_expedition(state, &session, &args).await?

@@ -29,6 +29,8 @@ pub enum StoreError {
     NotEnoughMoney,
     #[error("still busy")]
     StillBusy,
+    #[error("bad request")]
+    BadRequest,
 }
 
 #[derive(Debug, Clone)]
@@ -96,6 +98,404 @@ pub struct ArenaFightApplied {
     pub level: i64,
     pub experience: i64,
     pub mushrooms_spent: i64,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ItemIdent {
+    pub item_type: i64,
+    pub model_id: i64,
+    pub price: i64,
+    pub mushroom_price: i64,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ItemMove {
+    pub from_place: i64,
+    pub from_pos: i64,
+    pub to_place: i64,
+    pub to_pos: i64,
+    pub ident: ItemIdent,
+}
+
+fn item_from_row(
+    row: &sqlx::sqlite::SqliteRow,
+) -> Result<ItemInstanceData, sqlx::Error> {
+    Ok(ItemInstanceData {
+        id: row.try_get("id")?,
+        container: row.try_get("container")?,
+        slot: row.try_get("slot")?,
+        item_type: row.try_get("item_type")?,
+        gem_type: row.try_get("gem_type")?,
+        enchantment: row.try_get("enchantment")?,
+        model_id: row.try_get("model_id")?,
+        effect_value: row.try_get("effect_value")?,
+        value1: row.try_get("value1")?,
+        value2: row.try_get("value2")?,
+        atr_typ1: row.try_get("atr_typ1")?,
+        atr_val1: row.try_get("atr_val1")?,
+        atr_typ2: row.try_get("atr_typ2")?,
+        atr_val2: row.try_get("atr_val2")?,
+        atr_typ3: row.try_get("atr_typ3")?,
+        atr_val3: row.try_get("atr_val3")?,
+        silver: row.try_get("silver")?,
+        mushrooms: row.try_get("mushrooms")?,
+        upgrade_count: row.try_get("upgrade_count")?,
+        gem_power: row.try_get("gem_power")?,
+        quality: row.try_get("quality")?,
+        is_washed: row.try_get("is_washed")?,
+    })
+}
+
+async fn insert_item_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    character_id: i64,
+    container: &str,
+    slot: i64,
+    item: &ItemInstanceData,
+) -> Result<(), StoreError> {
+    sqlx::query(
+        "INSERT INTO character_items
+         (character_id, container, slot, item_type, gem_type, enchantment, model_id,
+          effect_value, value1, value2, atr_typ1, atr_val1, atr_typ2, atr_val2,
+          atr_typ3, atr_val3, silver, mushrooms, upgrade_count, gem_power, quality, is_washed)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(character_id)
+    .bind(container)
+    .bind(slot)
+    .bind(item.item_type)
+    .bind(item.gem_type)
+    .bind(item.enchantment)
+    .bind(item.model_id)
+    .bind(item.effect_value)
+    .bind(item.value1)
+    .bind(item.value2)
+    .bind(item.atr_typ1)
+    .bind(item.atr_val1)
+    .bind(item.atr_typ2)
+    .bind(item.atr_val2)
+    .bind(item.atr_typ3)
+    .bind(item.atr_val3)
+    .bind(item.silver)
+    .bind(item.mushrooms)
+    .bind(item.upgrade_count)
+    .bind(item.gem_power)
+    .bind(item.quality)
+    .bind(item.is_washed)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+async fn load_item_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    character_id: i64,
+    container: &str,
+    slot: i64,
+) -> Result<Option<ItemInstanceData>, StoreError> {
+    let row = sqlx::query(
+        "SELECT id, container, slot, item_type, gem_type, enchantment, model_id,
+                effect_value, value1, value2, atr_typ1, atr_val1, atr_typ2,
+                atr_val2, atr_typ3, atr_val3, silver, mushrooms, upgrade_count,
+                gem_power, quality, is_washed
+         FROM character_items
+         WHERE character_id = ? AND container = ? AND slot = ?",
+    )
+    .bind(character_id)
+    .bind(container)
+    .bind(slot)
+    .fetch_optional(&mut **tx)
+    .await?;
+    row.as_ref()
+        .map(item_from_row)
+        .transpose()
+        .map_err(Into::into)
+}
+
+async fn delete_item_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    character_id: i64,
+    container: &str,
+    slot: i64,
+) -> Result<(), StoreError> {
+    sqlx::query(
+        "DELETE FROM character_items
+         WHERE character_id = ? AND container = ? AND slot = ?",
+    )
+    .bind(character_id)
+    .bind(container)
+    .bind(slot)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+fn place_to_container(place: i64) -> Option<&'static str> {
+    Some(match place {
+        1 => "equipment",
+        2 => "bag",
+        3 => "shop_weapon",
+        4 => "shop_magic",
+        101 => "warrior_companion",
+        102 => "mage_companion",
+        103 => "scout_companion",
+        401 => "reward",
+        _ => return None,
+    })
+}
+
+fn container_slot_limit(container: &str) -> i64 {
+    match container {
+        "bag" => 5,
+        "equipment" | "warrior_companion" | "mage_companion"
+        | "scout_companion" => 10,
+        "shop_weapon" | "shop_magic" => 6,
+        "reward" => 20,
+        _ => 0,
+    }
+}
+
+fn is_shop_container(container: &str) -> bool {
+    matches!(container, "shop_weapon" | "shop_magic")
+}
+
+fn companion_class_for(container: &str) -> Option<i64> {
+    Some(match container {
+        "warrior_companion" => 1,
+        "mage_companion" => 2,
+        "scout_companion" => 3,
+        _ => return None,
+    })
+}
+
+fn is_player_owned_container(container: &str) -> bool {
+    matches!(
+        container,
+        "bag"
+            | "equipment"
+            | "warrior_companion"
+            | "mage_companion"
+            | "scout_companion"
+    )
+}
+
+fn item_attributes(item: &ItemInstanceData) -> [u32; 5] {
+    let mut attrs = [0u32; 5];
+    for (typ, val) in [
+        (item.atr_typ1, item.atr_val1),
+        (item.atr_typ2, item.atr_val2),
+        (item.atr_typ3, item.atr_val3),
+    ] {
+        if typ == 0 || val <= 0 {
+            continue;
+        }
+        let val = val.min(i64::from(u32::MAX)) as u32;
+        match typ {
+            1..=5 => {
+                let idx = (typ - 1) as usize;
+                attrs[idx] = attrs[idx].saturating_add(val);
+            }
+            6 => {
+                for attr in &mut attrs {
+                    *attr = attr.saturating_add(val);
+                }
+            }
+            21 => {
+                for idx in [0usize, 3, 4] {
+                    attrs[idx] = attrs[idx].saturating_add(val);
+                }
+            }
+            22 => {
+                for idx in [1usize, 3, 4] {
+                    attrs[idx] = attrs[idx].saturating_add(val);
+                }
+            }
+            23 => {
+                for idx in [2usize, 3, 4] {
+                    attrs[idx] = attrs[idx].saturating_add(val);
+                }
+            }
+            _ => {}
+        }
+    }
+    attrs
+}
+
+fn dismantle_reward(item: &ItemInstanceData) -> (i64, i64) {
+    let attrs = item_attributes(item);
+    let item_stats = attrs.iter().filter(|v| **v > 0).count();
+    let mut attribute_val = f64::from(attrs.iter().copied().max().unwrap_or(0));
+    let class_req =
+        sf_data::item_class_requirement(item.item_type, item.model_id);
+    let is_scout_or_mage_weapon =
+        matches!(class_req, Some(1 | 2)) && item.item_type == 1;
+    if item.silver != 0 {
+        for _ in 0..item.upgrade_count.max(0) {
+            attribute_val = (attribute_val / 1.04).round();
+        }
+    }
+    if item_stats >= 4 {
+        attribute_val *= 1.2;
+    }
+    if is_scout_or_mage_weapon {
+        attribute_val /= 2.0;
+    }
+    if item_stats == 1 && attribute_val > 66.0 {
+        attribute_val = attribute_val.round() * 0.75;
+    }
+    attribute_val = attribute_val.round().powf(1.2).floor();
+    let (wmin, wmax) = match item.item_type {
+        1 => (item.value1.max(0), item.value2.max(0)),
+        2 => (25, 0),
+        _ => (item.value1.max(0), 0),
+    };
+    let price = item.item_type.saturating_mul(37)
+        + item.model_id.saturating_mul(83)
+        + wmin.saturating_mul(1731)
+        + wmax.saturating_mul(162);
+    let (metal_price, arcane_price) = match item_stats {
+        1 => (75 + price.rem_euclid(26), price.rem_euclid(2)),
+        2 => (50 + price.rem_euclid(31), 5 + price.rem_euclid(6)),
+        _ => (25 + price.rem_euclid(26), 50 + price.rem_euclid(51)),
+    };
+    let calc = |rng: i64| -> i64 {
+        ((attribute_val * rng as f64) / 100.0).floor() as i64
+    };
+    let mut metal = calc(metal_price);
+    let mut arcane = calc(arcane_price);
+    if is_scout_or_mage_weapon {
+        metal = metal.saturating_mul(2);
+        arcane = arcane.saturating_mul(2);
+    }
+    (metal.saturating_mul(2), arcane.saturating_mul(2))
+}
+
+fn potion_raw_type(item: &ItemInstanceData) -> Option<i64> {
+    if item.item_type != 12 {
+        return None;
+    }
+    let id = item.model_id & 0xFF;
+    (1..=16).contains(&id).then_some(id)
+}
+
+fn item_matches_ident(item: &ItemInstanceData, ident: &ItemIdent) -> bool {
+    item.item_type == ident.item_type
+        && item.model_id == ident.model_id
+        && item.silver == ident.price
+        && item.mushrooms == ident.mushroom_price
+}
+
+fn validate_item_placement(
+    item: &ItemInstanceData,
+    container: &str,
+    slot: i64,
+    class_db: i64,
+) -> bool {
+    if !(0..container_slot_limit(container)).contains(&slot) {
+        return false;
+    }
+    match container {
+        "bag" => true,
+        "equipment" => {
+            sf_data::item_slot_for_type(item.item_type) == Some(slot)
+                && sf_data::item_can_be_equipped_by(
+                    class_db, item.item_type, item.model_id,
+                )
+        }
+        "warrior_companion" | "mage_companion" | "scout_companion" => {
+            let comp_class = companion_class_for(container).unwrap_or_default();
+            sf_data::item_slot_for_type(item.item_type) == Some(slot)
+                && sf_data::item_can_be_equipped_by_companion(
+                    comp_class, item.item_type, item.model_id,
+                )
+        }
+        "shop_weapon" | "shop_magic" => true,
+        _ => false,
+    }
+}
+
+fn item_from_template(
+    template: &sf_data::ItemTemplate,
+    class_db: i64,
+) -> ItemInstanceData {
+    ItemInstanceData {
+        id: 0,
+        container: String::new(),
+        slot: 0,
+        item_type: template.item_type,
+        gem_type: 0,
+        enchantment: 0,
+        model_id: (class_db.saturating_sub(1).max(0) * 1000)
+            + template.base_model_id,
+        effect_value: 0,
+        value1: template.value1,
+        value2: template.value2,
+        atr_typ1: template.atr_typ1,
+        atr_val1: template.atr_val1,
+        atr_typ2: template.atr_typ2,
+        atr_val2: template.atr_val2,
+        atr_typ3: template.atr_typ3,
+        atr_val3: template.atr_val3,
+        silver: template.silver,
+        mushrooms: template.mushrooms,
+        upgrade_count: 0,
+        gem_power: 0,
+        quality: 1,
+        is_washed: 0,
+    }
+}
+
+fn generate_shop_offers(
+    container: &str,
+    class_db: i64,
+    level: i64,
+) -> Vec<ItemInstanceData> {
+    let templates = sf_data::item_templates_for_level(level);
+    let weapon_shop = container == "shop_weapon";
+    let filtered: Vec<&sf_data::ItemTemplate> = templates
+        .iter()
+        .copied()
+        .filter(|t| {
+            if weapon_shop {
+                (1..=7).contains(&t.item_type)
+                    && (!sf_data::item_is_shield(t.item_type)
+                        || sf_data::class_can_wear_shield(class_db))
+            } else {
+                t.item_type >= 8
+            }
+        })
+        .collect();
+    let pool = if filtered.is_empty() {
+        templates
+    } else {
+        filtered
+    };
+    let mut order: Vec<&sf_data::ItemTemplate> = pool.to_vec();
+    let mut rng = rand::rng();
+    for i in (1..order.len()).rev() {
+        let j = rng.random_range(0..=i);
+        order.swap(i, j);
+    }
+    if weapon_shop {
+        if let Some(pos) = order.iter().position(|t| t.item_type == 1) {
+            order.swap(0, pos);
+        }
+        if let Some(pos) = order.iter().position(|t| t.item_type == 2) {
+            let target = 1.min(order.len().saturating_sub(1));
+            order.swap(target, pos);
+        }
+    }
+    let mut offers = Vec::with_capacity(6);
+    for slot in 0..6usize {
+        let template = order
+            .get(slot % order.len().max(1))
+            .copied()
+            .or_else(|| sf_data::ITEM_TEMPLATES.first())
+            .expect("item catalog is not empty");
+        let shop_class = sf_data::shop_class_for(class_db, template.item_type);
+        offers.push(item_from_template(template, shop_class));
+    }
+    offers
 }
 
 struct InsertCharacter<'a> {
@@ -381,7 +781,435 @@ impl Store {
             .execute(&mut **tx)
             .await?;
 
+        Self::ensure_shops_tx(tx, id, input.class, input.level).await?;
+
         Ok(id)
+    }
+
+    async fn ensure_shops_tx(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        character_id: i64,
+        class_db: i64,
+        level: i64,
+    ) -> Result<(), StoreError> {
+        for container in ["shop_weapon", "shop_magic"] {
+            let count: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM character_items
+                 WHERE character_id = ? AND container = ?",
+            )
+            .bind(character_id)
+            .bind(container)
+            .fetch_one(&mut **tx)
+            .await?;
+            if count == 6 {
+                continue;
+            }
+            sqlx::query(
+                "DELETE FROM character_items
+                 WHERE character_id = ? AND container = ?",
+            )
+            .bind(character_id)
+            .bind(container)
+            .execute(&mut **tx)
+            .await?;
+            let offers = generate_shop_offers(container, class_db, level);
+            for (slot, item) in offers.iter().enumerate() {
+                insert_item_tx(tx, character_id, container, slot as i64, item)
+                    .await?;
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn ensure_shops(
+        &self,
+        character_id: i64,
+    ) -> Result<(), StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let row =
+            sqlx::query("SELECT class, level FROM characters WHERE id = ?")
+                .bind(character_id)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or(StoreError::BadRequest)?;
+        let class_db: i64 = row.try_get("class")?;
+        let level: i64 = row.try_get("level")?;
+        Self::ensure_shops_tx(&mut tx, character_id, class_db, level).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn apply_item_move(
+        &self,
+        character_id: i64,
+        mv: &ItemMove,
+    ) -> Result<(), StoreError> {
+        let from_container =
+            place_to_container(mv.from_place).ok_or(StoreError::BadRequest)?;
+        let from_slot = mv.from_pos - 1;
+        if !(0..container_slot_limit(from_container)).contains(&from_slot) {
+            return Err(StoreError::BadRequest);
+        }
+
+        let mut tx = self.pool.begin().await?;
+        let char_row = sqlx::query(
+            "SELECT class, level, silver, mushrooms, metal, arcane
+             FROM characters WHERE id = ?",
+        )
+        .bind(character_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(StoreError::BadRequest)?;
+        let class_db: i64 = char_row.try_get("class")?;
+        let level: i64 = char_row.try_get("level")?;
+        let silver: i64 = char_row.try_get("silver")?;
+        let mushrooms: i64 = char_row.try_get("mushrooms")?;
+        let metal: i64 = char_row.try_get("metal")?;
+        let arcane: i64 = char_row.try_get("arcane")?;
+
+        Self::ensure_shops_tx(&mut tx, character_id, class_db, level).await?;
+
+        let mut source =
+            load_item_tx(&mut tx, character_id, from_container, from_slot)
+                .await?
+                .ok_or(StoreError::BadRequest)?;
+        if !item_matches_ident(&source, &mv.ident) {
+            return Err(StoreError::BadRequest);
+        }
+
+        // Blacksmith pseudo-destination: `<action>` / `-1`.
+        if matches!(mv.to_place, 201 | 202 | 203 | 212 | 213) && mv.to_pos == -1
+        {
+            if !is_player_owned_container(from_container)
+                || sf_data::item_slot_for_type(source.item_type).is_none()
+            {
+                return Err(StoreError::BadRequest);
+            }
+            match mv.to_place {
+                201 => {
+                    delete_item_tx(
+                        &mut tx, character_id, from_container, from_slot,
+                    )
+                    .await?;
+                    let (metal_gain, arcane_gain) = dismantle_reward(&source);
+                    sqlx::query(
+                        "UPDATE characters
+                         SET metal = metal + ?, arcane = arcane + ?
+                         WHERE id = ?",
+                    )
+                    .bind(metal_gain)
+                    .bind(arcane_gain)
+                    .bind(character_id)
+                    .execute(&mut *tx)
+                    .await?;
+                }
+                202 | 203 | 212 | 213 => {
+                    let socket = matches!(mv.to_place, 202 | 212);
+                    if socket {
+                        if source.gem_type != 0 {
+                            return Err(StoreError::BadRequest);
+                        }
+                    } else if source.gem_type < 10 {
+                        return Err(StoreError::BadRequest);
+                    }
+                    let (metal_cost, arcane_cost, mushroom_cost) =
+                        match mv.to_place {
+                            202 => (2, 0, 0),
+                            212 => (0, 0, 1),
+                            203 => (1, 0, 0),
+                            213 => (0, 0, 1),
+                            _ => unreachable!(),
+                        };
+                    if metal < metal_cost
+                        || arcane < arcane_cost
+                        || mushrooms < mushroom_cost
+                    {
+                        return Err(StoreError::NotEnoughMoney);
+                    }
+                    sqlx::query(
+                        "UPDATE characters
+                         SET metal = ?, arcane = ?, mushrooms = ?
+                         WHERE id = ?",
+                    )
+                    .bind(metal - metal_cost)
+                    .bind(arcane - arcane_cost)
+                    .bind(mushrooms - mushroom_cost)
+                    .bind(character_id)
+                    .execute(&mut *tx)
+                    .await?;
+                    source.gem_type = 1;
+                    source.gem_power = 0;
+                    delete_item_tx(
+                        &mut tx, character_id, from_container, from_slot,
+                    )
+                    .await?;
+                    insert_item_tx(
+                        &mut tx, character_id, from_container, from_slot,
+                        &source,
+                    )
+                    .await?;
+                }
+                _ => unreachable!(),
+            }
+            tx.commit().await?;
+            return Ok(());
+        }
+
+        // Potion-use pseudo-destination: `1/0`.
+        if mv.to_place == 1 && mv.to_pos == 0 {
+            if !is_player_owned_container(from_container) {
+                return Err(StoreError::BadRequest);
+            }
+            let raw_type =
+                potion_raw_type(&source).ok_or(StoreError::BadRequest)?;
+            let slots: Vec<i64> = sqlx::query_scalar(
+                "SELECT slot FROM active_potions WHERE character_id = ?",
+            )
+            .bind(character_id)
+            .fetch_all(&mut *tx)
+            .await?;
+            let free_slot = (0..3).find(|slot| !slots.contains(slot));
+            let Some(free_slot) = free_slot else {
+                return Err(StoreError::BadRequest);
+            };
+            delete_item_tx(&mut tx, character_id, from_container, from_slot)
+                .await?;
+            sqlx::query(
+                "INSERT INTO active_potions
+                 (character_id, slot, raw_type, expires)
+                 VALUES (?, ?, ?, 0)",
+            )
+            .bind(character_id)
+            .bind(free_slot)
+            .bind(raw_type)
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            return Ok(());
+        }
+
+        let to_container =
+            place_to_container(mv.to_place).ok_or(StoreError::BadRequest)?;
+        let to_slot = mv.to_pos - 1;
+        if !(0..container_slot_limit(to_container)).contains(&to_slot) {
+            return Err(StoreError::BadRequest);
+        }
+        let source_is_shop = is_shop_container(from_container);
+        let dest_is_shop = is_shop_container(to_container);
+        if source_is_shop && dest_is_shop {
+            return Err(StoreError::BadRequest);
+        }
+
+        if from_container == "reward" {
+            if !is_player_owned_container(to_container) {
+                return Err(StoreError::BadRequest);
+            }
+            let dest =
+                load_item_tx(&mut tx, character_id, to_container, to_slot)
+                    .await?;
+            if dest.is_some()
+                || !validate_item_placement(
+                    &source, to_container, to_slot, class_db,
+                )
+            {
+                return Err(StoreError::BadRequest);
+            }
+            delete_item_tx(&mut tx, character_id, from_container, from_slot)
+                .await?;
+            insert_item_tx(
+                &mut tx, character_id, to_container, to_slot, &source,
+            )
+            .await?;
+            tx.commit().await?;
+            return Ok(());
+        }
+        if to_container == "reward" {
+            return Err(StoreError::BadRequest);
+        }
+
+        if source_is_shop {
+            if !is_player_owned_container(to_container) {
+                return Err(StoreError::BadRequest);
+            }
+            let dest =
+                load_item_tx(&mut tx, character_id, to_container, to_slot)
+                    .await?;
+            if !validate_item_placement(
+                &source, to_container, to_slot, class_db,
+            ) {
+                return Err(StoreError::BadRequest);
+            }
+            if source.silver > silver || source.mushrooms > mushrooms {
+                return Err(StoreError::NotEnoughMoney);
+            }
+            sqlx::query(
+                "UPDATE characters SET silver = ?, mushrooms = ? WHERE id = ?",
+            )
+            .bind(silver - source.silver)
+            .bind(mushrooms - source.mushrooms)
+            .bind(character_id)
+            .execute(&mut *tx)
+            .await?;
+            delete_item_tx(&mut tx, character_id, from_container, from_slot)
+                .await?;
+            if let Some(dest_item) = dest {
+                delete_item_tx(&mut tx, character_id, to_container, to_slot)
+                    .await?;
+                insert_item_tx(
+                    &mut tx, character_id, to_container, to_slot, &source,
+                )
+                .await?;
+                insert_item_tx(
+                    &mut tx, character_id, from_container, from_slot,
+                    &dest_item,
+                )
+                .await?;
+            } else {
+                insert_item_tx(
+                    &mut tx, character_id, to_container, to_slot, &source,
+                )
+                .await?;
+                let offers =
+                    generate_shop_offers(from_container, class_db, level);
+                let replacement = offers
+                    .get(from_slot as usize)
+                    .ok_or(StoreError::BadRequest)?;
+                insert_item_tx(
+                    &mut tx, character_id, from_container, from_slot,
+                    replacement,
+                )
+                .await?;
+            }
+        } else if dest_is_shop {
+            if !is_player_owned_container(from_container) {
+                return Err(StoreError::BadRequest);
+            }
+            delete_item_tx(&mut tx, character_id, from_container, from_slot)
+                .await?;
+            let sale = source.silver.max(0);
+            sqlx::query(
+                "UPDATE characters SET silver = silver + ? WHERE id = ?",
+            )
+            .bind(sale)
+            .bind(character_id)
+            .execute(&mut *tx)
+            .await?;
+        } else {
+            if !is_player_owned_container(from_container)
+                || !is_player_owned_container(to_container)
+            {
+                return Err(StoreError::BadRequest);
+            }
+            if from_container == to_container && from_slot == to_slot {
+                tx.commit().await?;
+                return Ok(());
+            }
+            let dest =
+                load_item_tx(&mut tx, character_id, to_container, to_slot)
+                    .await?;
+            if !validate_item_placement(
+                &source, to_container, to_slot, class_db,
+            ) {
+                return Err(StoreError::BadRequest);
+            }
+            if let Some(dest_item) = &dest
+                && !validate_item_placement(
+                    dest_item, from_container, from_slot, class_db,
+                )
+            {
+                return Err(StoreError::BadRequest);
+            }
+            delete_item_tx(&mut tx, character_id, from_container, from_slot)
+                .await?;
+            if dest.is_some() {
+                delete_item_tx(&mut tx, character_id, to_container, to_slot)
+                    .await?;
+            }
+            insert_item_tx(
+                &mut tx, character_id, to_container, to_slot, &source,
+            )
+            .await?;
+            if let Some(dest_item) = dest {
+                insert_item_tx(
+                    &mut tx, character_id, from_container, from_slot,
+                    &dest_item,
+                )
+                .await?;
+            }
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Inserts a transient reward item into the legendary-dungeon reward
+    /// container (`place 401`) for a later `PlayerItemMove:401/...`.
+    pub async fn add_reward_item(
+        &self,
+        character_id: i64,
+        item: &ItemInstanceData,
+    ) -> Result<i64, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let used: Vec<i64> = sqlx::query_scalar(
+            "SELECT slot FROM character_items
+             WHERE character_id = ? AND container = 'reward'",
+        )
+        .bind(character_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        let slot = (0..container_slot_limit("reward"))
+            .find(|slot| !used.contains(slot))
+            .ok_or(StoreError::BadRequest)?;
+        insert_item_tx(&mut tx, character_id, "reward", slot, item).await?;
+        tx.commit().await?;
+        Ok(slot)
+    }
+
+    pub async fn refresh_shop(
+        &self,
+        character_id: i64,
+        shop_arg: i64,
+    ) -> Result<(), StoreError> {
+        let container = match shop_arg {
+            1 => "shop_weapon",
+            2 => "shop_magic",
+            _ => return Err(StoreError::BadRequest),
+        };
+        let mut tx = self.pool.begin().await?;
+        let row = sqlx::query(
+            "SELECT class, level, mushrooms FROM characters WHERE id = ?",
+        )
+        .bind(character_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(StoreError::BadRequest)?;
+        let class_db: i64 = row.try_get("class")?;
+        let level: i64 = row.try_get("level")?;
+        let mushrooms: i64 = row.try_get("mushrooms")?;
+        if mushrooms < 1 {
+            return Err(StoreError::NotEnoughMoney);
+        }
+        Self::ensure_shops_tx(&mut tx, character_id, class_db, level).await?;
+        sqlx::query(
+            "UPDATE characters SET mushrooms = mushrooms - 1 WHERE id = ?",
+        )
+        .bind(character_id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "DELETE FROM character_items
+             WHERE character_id = ? AND container = ?",
+        )
+        .bind(character_id)
+        .bind(container)
+        .execute(&mut *tx)
+        .await?;
+        let offers = generate_shop_offers(container, class_db, level);
+        for (slot, item) in offers.iter().enumerate() {
+            insert_item_tx(&mut tx, character_id, container, slot as i64, item)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
     }
 
     pub async fn create_character(
@@ -833,6 +1661,10 @@ impl Store {
             "SELECT c.id, c.name, c.mail, c.class, c.race, c.gender, c.level,
                     c.experience, c.honor, c.silver, c.mushrooms, c.description,
                     c.mount, c.mount_end, c.tutorial_status, c.created_at,
+                    c.metal, c.arcane,
+                    COALESCE((SELECT raw_type FROM active_potions ap WHERE ap.character_id = c.id AND ap.slot = 0), 0) AS potion1,
+                    COALESCE((SELECT raw_type FROM active_potions ap WHERE ap.character_id = c.id AND ap.slot = 1), 0) AS potion2,
+                    COALESCE((SELECT raw_type FROM active_potions ap WHERE ap.character_id = c.id AND ap.slot = 2), 0) AS potion3,
                     p.mouth, p.hair, p.brows, p.eyes, p.beards, p.nose, p.ears, p.extra, p.horns, p.influencer,
                     at.strength, at.dexterity, at.intelligence, at.stamina, at.luck,
                     at.bought_strength, at.bought_dexterity, at.bought_intelligence,
@@ -1060,6 +1892,8 @@ impl Store {
                 ],
                 rank: get("rank")?,
                 max_rank: get("max_rank")?,
+                metal: get("metal")?,
+                arcane: get("arcane")?,
             },
             portrait: PortraitData {
                 mouth: row.try_get::<i64, _>("mouth")? as i32,
@@ -1093,6 +1927,7 @@ impl Store {
                 lang: row.try_get("lang")?,
                 quest_pref: row.try_get("quest_pref")?,
             },
+            active_potions: [get("potion1")?, get("potion2")?, get("potion3")?],
             items,
         })
     }
@@ -1371,8 +2206,10 @@ impl Store {
             let free =
                 (0..sf_data::BAG_SLOTS).find(|slot| !used.contains(slot));
             if let Some(slot) = free {
-                let model_id = class.saturating_sub(1).max(0) * 1000
-                    + template.base_model_id;
+                let main_class =
+                    sf_data::shop_class_for(class, template.item_type);
+                let model_id =
+                    (main_class - 1).max(0) * 1000 + template.base_model_id;
                 sqlx::query(
                     "INSERT INTO character_items
                      (character_id, container, slot, item_type, gem_type, enchantment, model_id,

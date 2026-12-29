@@ -50,7 +50,7 @@ impl ItemWire {
             mushrooms: 0,
             upgrade_count: 0,
             gem_power: 0,
-            quality: 0,
+            quality: 1,
             is_washed: 0,
         }
     }
@@ -80,8 +80,8 @@ impl ItemWire {
     }
 
     pub fn from_template(template: &ItemTemplate, class: i64) -> Self {
-        let model_id =
-            class.saturating_sub(1).max(0) * 1000 + template.base_model_id;
+        let main_class = sf_data::shop_class_for(class, template.item_type);
+        let model_id = (main_class - 1).max(0) * 1000 + template.base_model_id;
         Self {
             item_type: template.item_type,
             gem_type: 0,
@@ -100,13 +100,13 @@ impl ItemWire {
             mushrooms: template.mushrooms,
             upgrade_count: 0,
             gem_power: 0,
-            quality: 0,
+            quality: 1,
             is_washed: 0,
         }
     }
 }
 
-fn write_slots(slots: &[ItemWire], out: &mut ValueWriter) {
+pub(crate) fn write_slots(slots: &[ItemWire], out: &mut ValueWriter) {
     for slot in slots {
         slot.write(out);
     }

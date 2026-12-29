@@ -111,6 +111,11 @@ pub async fn account_login(
         .refresh_arena(session.player_id, state.world_id, now_unix())
         .await
         .map_err(map_store_error)?;
+    state
+        .store
+        .ensure_shops(session.player_id)
+        .await
+        .map_err(map_store_error)?;
     Ok(HandlerOutput {
         response: Response::new(),
         new_session: Some(session),

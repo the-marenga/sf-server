@@ -16,6 +16,8 @@ Positional values use `/` separators inside a `key:value` section. Sections are 
 | `expeditions` | `poll/expeditions.rs::ExpeditionsSection` | `Vec` of 8-field expedition entries |
 | `arena` | `poll/arena.rs::ArenaSection` | next free fight, fights for XP, 3 enemy ids, 2 trailing flags |
 | `ownplayersaveequipment`, `backpack`, `questofferitems` | `poll/items.rs` | 19-field `ItemWire` per slot (10 equipment, 5 bag, 3 quest previews) + trailing slash; backed by `character_items` and `sf-data::ITEM_TEMPLATES` |
+| `storeitemsshakes`, `storeitemsfidget`, `itemlevelshop` | `poll/shops.rs` | 6 shop items each + trailing slash, dynamic per character |
+| `companionequipment` | `poll/shops.rs` | 3 companion equipment sets (10 items each) + trailing slash |
 | `expeditionstate` / `expeditioncrossroad` / `expeditionmonster` / `expeditionhalftime` | `poll/expeditions.rs::push_active_expedition` | emitted only while an expedition is active |
 | `ownplayername.r`, `owndescription.s`, `maxrank`, `timestamp`, `events` | `poll/mod.rs::compose_full` | dynamic header/meta fields |
 | `fortressunits` | static defaults | official empty-unit payload |

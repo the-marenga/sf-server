@@ -82,6 +82,8 @@ pub struct CharacterData {
     pub attribute_times_bought: [i64; 5],
     pub rank: i64,
     pub max_rank: i64,
+    pub metal: i64,
+    pub arcane: i64,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -211,6 +213,7 @@ pub struct PollSnapshot {
     pub expeditions: Vec<ExpeditionData>,
     pub active_expedition: Option<ActiveExpeditionData>,
     pub settings: SettingsData,
+    pub active_potions: [i64; 3],
     pub items: Vec<ItemInstanceData>,
 }
 

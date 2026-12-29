@@ -32,8 +32,8 @@ impl ResourcesSection {
             unused_6: 0,
             stone: 0,
             unused_8: 0,
-            metal: 0,
-            arcane: 0,
+            metal: c.metal,
+            arcane: c.arcane,
             souls: 0,
             fruits: [0; 6],
         }
@@ -51,7 +51,10 @@ impl PotionsSection {
     pub fn from_snapshot(snap: &PollSnapshot) -> Self {
         Self {
             unknown_leading: snap.character.id,
-            rest: [0; 9],
+            rest: [
+                snap.active_potions[0], snap.active_potions[1],
+                snap.active_potions[2], 0, 0, 0, 0, 0, 0,
+            ],
         }
     }
 }

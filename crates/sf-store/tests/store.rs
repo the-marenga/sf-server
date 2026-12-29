@@ -100,8 +100,13 @@ async fn create_login_snapshot_and_quest_flow() {
     let snapshot = store.load_poll_snapshot(login.id).await.unwrap();
     assert_eq!(snapshot.activity.typ, 0);
     assert_eq!(snapshot.character.silver, 100 + finished.silver);
-    assert_eq!(snapshot.items.len(), 1);
-    let item = &snapshot.items[0];
+    let bag_items: Vec<_> = snapshot
+        .items
+        .iter()
+        .filter(|item| item.container == "bag")
+        .collect();
+    assert_eq!(bag_items.len(), 1);
+    let item = bag_items[0];
     assert_eq!(item.container, "bag");
     assert_eq!(item.slot, 0);
     assert!(item.item_type > 0);

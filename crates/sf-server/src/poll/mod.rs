@@ -4,6 +4,7 @@ pub mod expeditions;
 pub mod header;
 pub mod items;
 pub mod resources;
+pub mod shops;
 pub mod static_sections;
 pub mod tavern;
 
@@ -17,6 +18,7 @@ use self::arena::ArenaSection;
 use self::character::{CharacterSaveSection, CharacterStatusSection};
 use self::expeditions::ExpeditionsSection;
 use self::resources::{PotionsSection, ResourcesSection, UserSettingsSection};
+use self::shops::{CompanionEquipmentSection, ShopLevelSection, ShopSection};
 use self::tavern::AdventureSection;
 
 pub const MANDATORY_KEYS: &[&str] = &[
@@ -43,6 +45,16 @@ pub fn compose_full(
     resp.push(&items::EquipmentSection::from_snapshot(snapshot));
     resp.push(&items::BackpackSection::from_snapshot(snapshot));
     resp.push(&items::QuestItemsSection::from_snapshot(snapshot));
+    resp.push(&ShopSection::from_snapshot(
+        snapshot, "shop_weapon", "storeitemsshakes",
+    ));
+    resp.push(&ShopSection::from_snapshot(
+        snapshot, "shop_magic", "storeitemsfidget",
+    ));
+    resp.push(&ShopLevelSection {
+        level: snapshot.character.level.max(4),
+    });
+    resp.push(&CompanionEquipmentSection::from_snapshot(snapshot));
     resp.push(&ArenaSection::from_snapshot(snapshot));
     resp.push(&ResourcesSection::from_snapshot(snapshot));
     resp.push(&PotionsSection::from_snapshot(snapshot));
