@@ -1,6 +1,8 @@
 use sf_data::Portrait;
 use sf_domain::GameError;
-use sf_store::{NewCharacter, QuestSkip, Store, StoreError};
+use sf_store::{
+    ItemIdent, ItemMove, NewCharacter, QuestSkip, Store, StoreError,
+};
 
 fn portrait() -> Portrait {
     Portrait {
@@ -375,4 +377,290 @@ async fn mount_scales_quest_time_and_expires() {
         expired.activity.busy_until - expired.activity.started,
         next_len
     );
+}
+
+#[tokio::test]
+async fn generated_shops_quests_and_rewards_use_shared_catalog_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let store = Store::connect(&db).await.unwrap();
+    let world_id = store.ensure_world("", "Test").await.unwrap();
+
+    store
+        .create_character(NewCharacter {
+            world_id,
+            name: "GenHero".to_string(),
+            mail: "gen@example.com".to_string(),
+            pw_hash: "hash".to_string(),
+            class: 4,
+            race: 2,
+            gender: 1,
+            crypto_key: "0123456789abcdef".to_string(),
+            portrait: portrait(),
+        })
+        .await
+        .unwrap();
+    let id = store
+        .find_login(world_id, "GenHero")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let snapshot = store.load_poll_snapshot(id).await.unwrap();
+    assert_eq!(snapshot.character.class, 4);
+
+    for container in ["shop_weapon", "shop_magic"] {
+        let shop: Vec<_> = snapshot
+            .items
+            .iter()
+            .filter(|item| item.container == container)
+            .collect();
+        assert_eq!(shop.len(), 6, "{container} has six offers");
+        for item in shop {
+            assert!(sf_data::is_valid_base_model_id(item.model_id % 1000));
+            assert!(item.quality > 0);
+            if (1..=7).contains(&item.item_type) {
+                assert_eq!(
+                    item.model_id / 1000,
+                    sf_data::shop_class_for(4, item.item_type) - 1
+                );
+                assert!(sf_data::item_can_be_equipped_by(
+                    4, item.item_type, item.model_id
+                ));
+            }
+        }
+    }
+
+    let offered = &snapshot.quests[0];
+    let template_id = offered.item.expect("quest offers an item");
+    let template = sf_data::item_template(template_id).unwrap();
+    assert!(template.required_level <= snapshot.character.level);
+    assert!(sf_data::template_is_compatible_with_class(template, 4));
+    let expected = sf_domain::item_instance_from_template(template, 4);
+    assert!(sf_data::is_valid_base_model_id(expected.model_id % 1000));
+
+    let now = 1_800_000_000;
+    store.start_quest(id, 1, now).await.unwrap();
+    let active = store.load_poll_snapshot(id).await.unwrap();
+    let finished = store
+        .finish_quest(id, active.activity.busy_until + 1)
+        .await
+        .unwrap();
+    assert_eq!(finished.item_template_id, Some(template_id));
+    let after = store.load_poll_snapshot(id).await.unwrap();
+    let reward = after
+        .items
+        .iter()
+        .find(|item| item.container == "bag")
+        .expect("quest reward inserted in bag");
+    assert_eq!(reward.item_type, expected.item_type);
+    assert_eq!(reward.model_id, expected.model_id);
+    assert_eq!(reward.quality, expected.quality);
+    assert_eq!(reward.value1, expected.value1);
+    assert_eq!(reward.value2, expected.value2);
+    assert_eq!(reward.atr_typ1, expected.atr_typ1);
+    assert_eq!(reward.atr_val1, expected.atr_val1);
+    assert_eq!(reward.silver, expected.silver);
+    assert_eq!(reward.mushrooms, expected.mushrooms);
+    assert_eq!(after.quests.len(), 3);
+    assert!(after.quests.iter().all(|q| q.item.is_some()));
+}
+
+#[tokio::test]
+async fn high_level_shops_use_common_localized_models() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let store = Store::connect(&db).await.unwrap();
+    let world_id = store.ensure_world("", "Test").await.unwrap();
+    store
+        .create_character(NewCharacter {
+            world_id,
+            name: "HighHero".to_string(),
+            mail: "high@example.com".to_string(),
+            pw_hash: "hash".to_string(),
+            class: 1,
+            race: 2,
+            gender: 1,
+            crypto_key: "0123456789abcdef".to_string(),
+            portrait: portrait(),
+        })
+        .await
+        .unwrap();
+    let id = store
+        .find_login(world_id, "HighHero")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    sqlx::query("UPDATE characters SET level = 200 WHERE id = ?")
+        .bind(id)
+        .execute(store.pool())
+        .await
+        .unwrap();
+    sqlx::query(
+        "DELETE FROM character_items WHERE character_id = ? AND container IN ('shop_weapon', 'shop_magic')",
+    )
+    .bind(id)
+    .execute(store.pool())
+    .await
+    .unwrap();
+    store.ensure_shops(id).await.unwrap();
+    let snapshot = store.load_poll_snapshot(id).await.unwrap();
+    let shop_items: Vec<_> = snapshot
+        .items
+        .iter()
+        .filter(|item| {
+            item.container == "shop_weapon" || item.container == "shop_magic"
+        })
+        .collect();
+    assert_eq!(shop_items.len(), 12);
+    let common_models = shop_items
+        .iter()
+        .filter(|item| item.model_id % 1000 < 50)
+        .count();
+    assert!(
+        common_models >= 9,
+        "shops should be mostly normal items, got {common_models}/12"
+    );
+    for item in shop_items {
+        assert!(item.quality > 1);
+    }
+    assert!(
+        snapshot
+            .items
+            .iter()
+            .filter(|item| item.container == "shop_weapon")
+            .any(|item| item.item_type == 1)
+    );
+    assert!(
+        snapshot
+            .items
+            .iter()
+            .filter(|item| item.container == "shop_weapon")
+            .any(|item| item.item_type == 2)
+    );
+}
+
+#[tokio::test]
+async fn buying_into_occupied_equipment_moves_old_item_to_bag_and_rerolls_shop()
+{
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let store = Store::connect(&db).await.unwrap();
+    let world_id = store.ensure_world("", "Test").await.unwrap();
+    store
+        .create_character(NewCharacter {
+            world_id,
+            name: "EquipBuyer".to_string(),
+            mail: "equip@example.com".to_string(),
+            pw_hash: "hash".to_string(),
+            class: 1,
+            race: 2,
+            gender: 1,
+            crypto_key: "0123456789abcdef".to_string(),
+            portrait: portrait(),
+        })
+        .await
+        .unwrap();
+    let id = store
+        .find_login(world_id, "EquipBuyer")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    store.ensure_shops(id).await.unwrap();
+    sqlx::query("UPDATE characters SET silver = 1000000 WHERE id = ?")
+        .bind(id)
+        .execute(store.pool())
+        .await
+        .unwrap();
+
+    let buy = |item: &sf_domain::ItemInstanceData,
+               to_place: i64,
+               to_pos: i64| ItemMove {
+        from_place: 3,
+        from_pos: item.slot + 1,
+        to_place,
+        to_pos,
+        ident: ItemIdent {
+            item_type: item.item_type,
+            model_id: item.model_id,
+            price: item.silver,
+            mushroom_price: item.mushrooms,
+        },
+    };
+    let snapshot = store.load_poll_snapshot(id).await.unwrap();
+    let first = snapshot
+        .items
+        .iter()
+        .find(|item| item.container == "shop_weapon" && item.item_type == 1)
+        .cloned()
+        .expect("shop weapon");
+    store.apply_item_move(id, &buy(&first, 1, 9)).await.unwrap();
+    let snapshot = store.load_poll_snapshot(id).await.unwrap();
+    assert!(snapshot.items.iter().any(|item| {
+        item.container == "equipment"
+            && item.slot == 8
+            && item.model_id == first.model_id
+    }));
+    assert!(!snapshot.items.iter().any(|item| item.container == "bag"));
+
+    let second = snapshot
+        .items
+        .iter()
+        .find(|item| item.container == "shop_weapon" && item.item_type == 1)
+        .cloned()
+        .expect("rerolled shop weapon");
+    store
+        .apply_item_move(id, &buy(&second, 1, 9))
+        .await
+        .unwrap();
+    let snapshot = store.load_poll_snapshot(id).await.unwrap();
+    assert!(snapshot.items.iter().any(|item| {
+        item.container == "equipment"
+            && item.slot == 8
+            && item.model_id == second.model_id
+    }));
+    assert!(snapshot.items.iter().any(|item| {
+        item.container == "bag"
+            && item.slot == 0
+            && item.model_id == first.model_id
+            && item.item_type == first.item_type
+    }));
+    assert!(snapshot.items.iter().any(|item| {
+        item.container == "shop_weapon" && item.slot == first.slot
+    }));
+
+    // If making room for the displaced item is impossible, reject cleanly.
+    for slot in 1..sf_data::BAG_SLOTS {
+        sqlx::query(
+            "INSERT INTO character_items
+             (character_id, container, slot, item_type, model_id)
+             VALUES (?, 'bag', ?, 3, 2)",
+        )
+        .bind(id)
+        .bind(slot)
+        .execute(store.pool())
+        .await
+        .unwrap();
+    }
+    let snapshot = store.load_poll_snapshot(id).await.unwrap();
+    let third = snapshot
+        .items
+        .iter()
+        .find(|item| item.container == "shop_weapon" && item.item_type == 1)
+        .cloned()
+        .expect("third shop weapon");
+    let silver_before = snapshot.character.silver;
+    assert!(matches!(
+        store.apply_item_move(id, &buy(&third, 1, 9)).await,
+        Err(StoreError::Game(GameError::InventoryFull))
+    ));
+    let after = store.load_poll_snapshot(id).await.unwrap();
+    assert_eq!(after.character.silver, silver_before);
+    assert!(after.items.iter().any(|item| {
+        item.container == "shop_weapon"
+            && item.slot == third.slot
+            && item.model_id == third.model_id
+    }));
 }

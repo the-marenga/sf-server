@@ -546,7 +546,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn buy_into_occupied_slot_swaps_items() {
+    async fn buy_into_occupied_slot_moves_old_item_to_bag_and_rerolls_shop() {
         let dir = tempfile::tempdir().unwrap();
         let state = AppState::new(test_config(dir.path())).await.unwrap();
         let session = create_and_login(&state, "SwapHero").await;
@@ -607,10 +607,13 @@ mod tests {
                 && item.item_type == second.item_type
         }));
         assert!(snap.items.iter().any(|item| {
-            item.container == "shop_weapon"
-                && item.slot == second_slot
+            item.container == "bag"
+                && item.slot == 1
                 && item.model_id == first.model_id
                 && item.item_type == first.item_type
+        }));
+        assert!(snap.items.iter().any(|item| {
+            item.container == "shop_weapon" && item.slot == second_slot
         }));
     }
 
