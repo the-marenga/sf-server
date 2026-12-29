@@ -330,7 +330,7 @@ fn dismantle_reward(item: &ItemInstanceData) -> (i64, i64) {
     let is_scout_or_mage_weapon =
         matches!(class_req, Some(1 | 2)) && item.item_type == 1;
     if item.silver != 0 {
-        for _ in 0..item.upgrade_count.max(0) {
+        for _ in 0..item.upgrade_count.clamp(0, 20) {
             attribute_val = (attribute_val / 1.04).round();
         }
     }
@@ -846,7 +846,8 @@ impl Store {
     ) -> Result<(), StoreError> {
         let from_container =
             place_to_container(mv.from_place).ok_or(StoreError::BadRequest)?;
-        let from_slot = mv.from_pos - 1;
+        let from_slot =
+            mv.from_pos.checked_sub(1).ok_or(StoreError::BadRequest)?;
         if !(0..container_slot_limit(from_container)).contains(&from_slot) {
             return Err(StoreError::BadRequest);
         }
@@ -990,7 +991,7 @@ impl Store {
 
         let to_container =
             place_to_container(mv.to_place).ok_or(StoreError::BadRequest)?;
-        let to_slot = mv.to_pos - 1;
+        let to_slot = mv.to_pos.checked_sub(1).ok_or(StoreError::BadRequest)?;
         if !(0..container_slot_limit(to_container)).contains(&to_slot) {
             return Err(StoreError::BadRequest);
         }

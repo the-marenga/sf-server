@@ -753,4 +753,59 @@ mod tests {
                 && item.item_type == first.item_type
         }));
     }
+
+    #[tokio::test]
+    async fn malformed_and_empty_moves_are_rejected_without_side_effects() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(Config {
+            database: dir.path().join("test.db"),
+            redirect_http: false,
+            ..Config::default()
+        })
+        .await
+        .unwrap();
+        let session = create_and_login(&state, "GuardHero").await;
+        let before = state
+            .store
+            .load_poll_snapshot(session.player_id)
+            .await
+            .unwrap();
+
+        let bad_requests: Vec<Vec<&str>> = vec![
+            // Empty bag slot moved to shop.
+            vec!["2", "1", "3", "1", "1", "1", "10", "0"],
+            // Empty equipment slot moved to shop.
+            vec!["1", "9", "3", "1", "1", "1", "10", "0"],
+            // Unknown places.
+            vec!["99", "1", "2", "1", "1", "1", "10", "0"],
+            vec!["2", "1", "99", "1", "1", "1", "10", "0"],
+            // Slot 0 / negative / overflow positions.
+            vec!["2", "0", "3", "1", "1", "1", "10", "0"],
+            vec!["2", "-9223372036854775808", "3", "1", "1", "1", "10", "0"],
+            vec!["2", "1", "2", "-9223372036854775808", "1", "1", "10", "0"],
+            // Moving into the reward container is not allowed.
+            vec!["2", "1", "401", "1", "1", "1", "10", "0"],
+        ];
+        for args in bad_requests {
+            let result = dispatch(
+                &state,
+                session.clone(),
+                "PlayerItemMove",
+                CommandArguments(args.clone()),
+            )
+            .await;
+            assert!(
+                matches!(result, Err(GameError::BadRequest)),
+                "expected BadRequest for {args:?}, got {result:?}"
+            );
+        }
+        let after = state
+            .store
+            .load_poll_snapshot(session.player_id)
+            .await
+            .unwrap();
+        assert_eq!(before.character.silver, after.character.silver);
+        assert_eq!(before.character.mushrooms, after.character.mushrooms);
+        assert_eq!(before.items.len(), after.items.len());
+    }
 }
