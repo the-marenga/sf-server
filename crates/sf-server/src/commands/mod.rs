@@ -2,6 +2,7 @@ pub mod account;
 pub mod arena;
 pub mod character;
 pub mod expeditions;
+mod fight;
 pub mod hall_of_fame;
 pub mod items;
 pub mod social;

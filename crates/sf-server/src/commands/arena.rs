@@ -8,6 +8,7 @@ use sf_protocol::command::CommandArguments;
 use sf_protocol::wire::Response;
 use sf_store::ArenaFightUpdate;
 
+use super::fight::{FighterBody, push_fighter_body};
 use super::{ArgsExt, HandlerOutput, map_store_error};
 use crate::state::AppState;
 use crate::util::now_unix;
@@ -172,25 +173,21 @@ fn push_fighter_record(
             out.push("0".to_string());
         }
     }
-    out.push(fighter.id.to_string());
-    out.push(c.name.clone());
-    out.push(fighter.level.to_string());
-    let life = fighter.max_health.ceil().max(1.0) as u64;
-    out.push(life.to_string());
-    out.push(life.to_string());
-    for attr in fighter.attributes {
-        out.push(attr.to_string());
-    }
-    for value in [
-        p.mouth, p.hair, p.brows, p.eyes, p.beards, p.nose, p.ears, p.extra,
-        p.horns,
-    ] {
-        out.push(value.to_string());
-    }
-    out.push(p.influencer.to_string());
-    out.push(c.race.to_string());
-    out.push(c.gender.to_string());
-    out.push(fighter.class.to_db().to_string());
+    let life = fighter.max_health.ceil().max(1.0) as i64;
+    push_fighter_body(
+        out,
+        &FighterBody {
+            id: fighter.id,
+            name: &c.name,
+            level: i64::from(fighter.level),
+            health: life,
+            attributes: fighter.attributes.map(i64::from),
+            portrait: p,
+            race: c.race,
+            gender: c.gender,
+            class: fighter.class.to_db(),
+        },
+    );
     for _ in 0..19 {
         out.push("0".to_string());
     }
