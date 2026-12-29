@@ -55,69 +55,15 @@ pub async fn player_new_wares(
 mod tests {
     use super::*;
     use crate::commands::dispatch;
-    use crate::config::Config;
     use crate::state::AppState;
+    use crate::test_support::{create_and_login, test_config};
     use sf_domain::ItemInstanceData;
-    use sf_protocol::constants::{
-        DEFAULT_CRYPTO_ID, DEFAULT_CRYPTO_KEY, DEFAULT_SESSION_ID,
-    };
-    use sf_protocol::crypto::{HASH_CONST, sha1_hash};
-    use sf_protocol::wire::split_sections;
 
     #[tokio::test]
     async fn shop_equip_companion_and_sell_flow() {
         let dir = tempfile::tempdir().unwrap();
-        let state = AppState::new(Config {
-            database: dir.path().join("test.db"),
-            redirect_http: false,
-            ..Config::default()
-        })
-        .await
-        .unwrap();
-        let unauth = Session {
-            player_id: -1,
-            world_id: state.world_id,
-            session_id: DEFAULT_SESSION_ID.to_string(),
-            crypto_id: DEFAULT_CRYPTO_ID.to_string(),
-            crypto_key: DEFAULT_CRYPTO_KEY.to_string(),
-            login_count: 1,
-        };
-        dispatch(
-            &state,
-            unauth.clone(),
-            "AccountCreate",
-            CommandArguments(vec![
-                "ItemHero", "secret", "item@example.com", "1", "2", "1",
-                "4,303,301,4,301,6,3,3,3", "0", "", "en", "",
-            ]),
-        )
-        .await
-        .unwrap();
-        let pw_hash = sha1_hash(&format!("secret{HASH_CONST}"));
-        let full_hash = sha1_hash(&format!("{pw_hash}1"));
-        let login = dispatch(
-            &state,
-            unauth,
-            "AccountLogin",
-            CommandArguments(vec![
-                "ItemHero", &full_hash, "1", "unity3d_webplayer", "",
-                "327000000000", "", "", "0", "2",
-            ]),
-        )
-        .await
-        .unwrap();
-        let crypto_id = split_sections(&login)
-            .into_iter()
-            .find_map(|(key, value)| {
-                (key == "cryptoid").then(|| value.to_string())
-            })
-            .unwrap();
-        let session = state
-            .store
-            .session_by_crypto_id(state.world_id, &crypto_id)
-            .await
-            .unwrap()
-            .unwrap();
+        let state = AppState::new(test_config(dir.path())).await.unwrap();
+        let session = create_and_login(&state, "ItemHero").await;
 
         let snap = state
             .store
@@ -438,86 +384,10 @@ mod tests {
         .await
     }
 
-    async fn create_and_login(state: &AppState, name: &str) -> Session {
-        use crate::commands::dispatch;
-        use sf_protocol::constants::{
-            DEFAULT_CRYPTO_ID, DEFAULT_CRYPTO_KEY, DEFAULT_SESSION_ID,
-        };
-        use sf_protocol::crypto::{HASH_CONST, sha1_hash};
-        use sf_protocol::wire::split_sections;
-        let unauth = Session {
-            player_id: -1,
-            world_id: state.world_id,
-            session_id: DEFAULT_SESSION_ID.to_string(),
-            crypto_id: DEFAULT_CRYPTO_ID.to_string(),
-            crypto_key: DEFAULT_CRYPTO_KEY.to_string(),
-            login_count: 1,
-        };
-        let create_args = vec![
-            name.to_string(),
-            "secret".to_string(),
-            format!("{name}@example.com"),
-            "1".to_string(),
-            "2".to_string(),
-            "1".to_string(),
-            "4,303,301,4,301,6,3,3,3".to_string(),
-            "0".to_string(),
-            String::new(),
-            "en".to_string(),
-            String::new(),
-        ];
-        let refs: Vec<&str> = create_args.iter().map(String::as_str).collect();
-        dispatch(
-            state,
-            unauth.clone(),
-            "AccountCreate",
-            CommandArguments(refs),
-        )
-        .await
-        .unwrap();
-        let pw_hash = sha1_hash(&format!("secret{HASH_CONST}"));
-        let full_hash = sha1_hash(&format!("{pw_hash}1"));
-        let login_args = vec![
-            name.to_string(),
-            full_hash,
-            "1".to_string(),
-            "unity3d_webplayer".to_string(),
-            String::new(),
-            "327000000000".to_string(),
-            String::new(),
-            String::new(),
-            "0".to_string(),
-            "2".to_string(),
-        ];
-        let refs: Vec<&str> = login_args.iter().map(String::as_str).collect();
-        let login =
-            dispatch(state, unauth, "AccountLogin", CommandArguments(refs))
-                .await
-                .unwrap();
-        let crypto_id = split_sections(&login)
-            .into_iter()
-            .find_map(|(key, value)| {
-                (key == "cryptoid").then(|| value.to_string())
-            })
-            .unwrap();
-        state
-            .store
-            .session_by_crypto_id(state.world_id, &crypto_id)
-            .await
-            .unwrap()
-            .unwrap()
-    }
-
     #[tokio::test]
     async fn blacksmith_potion_and_reward_moves() {
         let dir = tempfile::tempdir().unwrap();
-        let state = AppState::new(Config {
-            database: dir.path().join("test.db"),
-            redirect_http: false,
-            ..Config::default()
-        })
-        .await
-        .unwrap();
+        let state = AppState::new(test_config(dir.path())).await.unwrap();
         let session = create_and_login(&state, "SmithHero").await;
 
         let weapon = ItemInstanceData {
@@ -678,13 +548,7 @@ mod tests {
     #[tokio::test]
     async fn buy_into_occupied_slot_swaps_items() {
         let dir = tempfile::tempdir().unwrap();
-        let state = AppState::new(Config {
-            database: dir.path().join("test.db"),
-            redirect_http: false,
-            ..Config::default()
-        })
-        .await
-        .unwrap();
+        let state = AppState::new(test_config(dir.path())).await.unwrap();
         let session = create_and_login(&state, "SwapHero").await;
         let snap = state
             .store
@@ -753,13 +617,7 @@ mod tests {
     #[tokio::test]
     async fn malformed_and_empty_moves_are_rejected_without_side_effects() {
         let dir = tempfile::tempdir().unwrap();
-        let state = AppState::new(Config {
-            database: dir.path().join("test.db"),
-            redirect_http: false,
-            ..Config::default()
-        })
-        .await
-        .unwrap();
+        let state = AppState::new(test_config(dir.path())).await.unwrap();
         let session = create_and_login(&state, "GuardHero").await;
         let before = state
             .store

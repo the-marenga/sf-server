@@ -146,16 +146,8 @@ pub async fn handle_req(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Config;
+    use crate::test_support::test_config;
     use sf_protocol::crypto::encrypt_server_request;
-
-    fn test_config(dir: &std::path::Path) -> Config {
-        Config {
-            database: dir.join("test.db"),
-            redirect_http: false,
-            ..Config::default()
-        }
-    }
 
     async fn body_text(resp: AxumResponse) -> String {
         let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024)

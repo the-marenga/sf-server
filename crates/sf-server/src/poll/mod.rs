@@ -238,6 +238,27 @@ mod tests {
     }
 
     #[test]
+    fn composed_full_contains_all_mandatory_keys() {
+        let snapshot = PollSnapshot::default();
+        let session = Session {
+            player_id: 1,
+            world_id: 1,
+            session_id: "s".to_string(),
+            crypto_id: "0-00000000000000".to_string(),
+            crypto_key: "k".to_string(),
+            login_count: 1,
+        };
+        let body = compose_full(&snapshot, &session, None, 1).finish();
+        let keys: std::collections::BTreeSet<String> = split_sections(&body)
+            .into_iter()
+            .map(|(key, _)| key.to_string())
+            .collect();
+        for key in MANDATORY_KEYS {
+            assert!(keys.contains(*key), "missing mandatory poll key: {key}");
+        }
+    }
+
+    #[test]
     fn composed_login_contains_official_key_set() {
         let snapshot = PollSnapshot::default();
         let session = Session {

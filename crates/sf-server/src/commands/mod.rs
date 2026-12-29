@@ -322,32 +322,10 @@ pub async fn dispatch(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Config;
     use crate::state::AppState;
-    use sf_protocol::constants::{
-        DEFAULT_CRYPTO_ID, DEFAULT_CRYPTO_KEY, DEFAULT_SESSION_ID,
-    };
+    use crate::test_support::{test_config, unauth_session};
     use sf_protocol::crypto::{HASH_CONST, sha1_hash};
     use sf_protocol::wire::split_sections;
-
-    fn test_config(dir: &std::path::Path) -> Config {
-        Config {
-            database: dir.join("test.db"),
-            redirect_http: false,
-            ..Config::default()
-        }
-    }
-
-    fn unauth_session(state: &AppState) -> Session {
-        Session {
-            player_id: -1,
-            world_id: state.world_id,
-            session_id: DEFAULT_SESSION_ID.to_string(),
-            crypto_id: DEFAULT_CRYPTO_ID.to_string(),
-            crypto_key: DEFAULT_CRYPTO_KEY.to_string(),
-            login_count: 1,
-        }
-    }
 
     #[tokio::test]
     async fn full_account_login_poll_and_hof_flow() {
