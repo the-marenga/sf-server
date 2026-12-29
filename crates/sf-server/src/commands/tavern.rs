@@ -580,12 +580,13 @@ mod tests {
             .await,
             Err(GameError::BadRequest)
         ));
+        let too_many = (snap.character.mushrooms + 1).to_string();
         assert!(matches!(
             dispatch(
                 &state,
                 session.clone(),
                 "PlayerGambleCoins",
-                CommandArguments(vec!["31"]),
+                CommandArguments(vec![too_many.as_str()]),
             )
             .await,
             Err(GameError::NotEnoughCoins)
