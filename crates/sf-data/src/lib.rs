@@ -1,3 +1,7 @@
+mod attribute_costs;
+
+pub use attribute_costs::{ATTRIBUTE_COST_CAP, attribute_cost};
+
 pub const MAX_CLASS: i64 = 13;
 pub const MAX_RACE: i64 = 8;
 pub const MAX_GENDER: i64 = 2;
