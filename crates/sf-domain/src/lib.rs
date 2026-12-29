@@ -227,6 +227,37 @@ impl PollSnapshot {
     }
 }
 
+pub fn item_instance_from_template(
+    template: &sf_data::ItemTemplate,
+    class_db: i64,
+) -> ItemInstanceData {
+    let main_class = sf_data::shop_class_for(class_db, template.item_type);
+    ItemInstanceData {
+        id: 0,
+        container: String::new(),
+        slot: 0,
+        item_type: template.item_type,
+        gem_type: 0,
+        enchantment: 0,
+        model_id: (main_class - 1).max(0) * 1000 + template.base_model_id,
+        effect_value: 0,
+        value1: template.value1,
+        value2: template.value2,
+        atr_typ1: template.atr_typ1,
+        atr_val1: template.atr_val1,
+        atr_typ2: template.atr_typ2,
+        atr_val2: template.atr_val2,
+        atr_typ3: template.atr_typ3,
+        atr_val3: template.atr_val3,
+        silver: template.silver,
+        mushrooms: template.mushrooms,
+        upgrade_count: 0,
+        gem_power: 0,
+        quality: 1,
+        is_washed: 0,
+    }
+}
+
 pub fn from_sf_string(val: &str) -> String {
     let mut new = String::with_capacity(val.len());
     let mut is_escaped = false;
@@ -302,4 +333,22 @@ pub fn apply_experience(
         required = xp_for_next_level(level);
     }
     (level, total)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn item_instance_from_template_uses_class_prefix_and_defaults() {
+        let template = sf_data::item_template(1).unwrap();
+        let warrior = item_instance_from_template(template, 13);
+        assert_eq!(warrior.item_type, 1);
+        assert_eq!(warrior.model_id, 1);
+        assert_eq!(warrior.quality, 1);
+        assert_eq!(warrior.silver, template.silver);
+
+        let mage = item_instance_from_template(template, 2);
+        assert_eq!(mage.model_id, 1001);
+    }
 }

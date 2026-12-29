@@ -78,29 +78,9 @@ impl ItemWire {
     }
 
     pub fn from_template(template: &ItemTemplate, class: i64) -> Self {
-        let main_class = sf_data::shop_class_for(class, template.item_type);
-        let model_id = (main_class - 1).max(0) * 1000 + template.base_model_id;
-        Self {
-            item_type: template.item_type,
-            gem_type: 0,
-            enchantment: 0,
-            model_id,
-            effect_value: 0,
-            value1: template.value1,
-            value2: template.value2,
-            atr_typ1: template.atr_typ1,
-            atr_typ2: template.atr_typ2,
-            atr_typ3: template.atr_typ3,
-            atr_val1: template.atr_val1,
-            atr_val2: template.atr_val2,
-            atr_val3: template.atr_val3,
-            silver: template.silver,
-            mushrooms: template.mushrooms,
-            upgrade_count: 0,
-            gem_power: 0,
-            quality: 1,
-            is_washed: 0,
-        }
+        Self::from_instance(&sf_domain::item_instance_from_template(
+            template, class,
+        ))
     }
 }
 

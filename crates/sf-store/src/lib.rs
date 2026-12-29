@@ -410,37 +410,6 @@ fn validate_item_placement(
     }
 }
 
-fn item_from_template(
-    template: &sf_data::ItemTemplate,
-    class_db: i64,
-) -> ItemInstanceData {
-    ItemInstanceData {
-        id: 0,
-        container: String::new(),
-        slot: 0,
-        item_type: template.item_type,
-        gem_type: 0,
-        enchantment: 0,
-        model_id: (class_db.saturating_sub(1).max(0) * 1000)
-            + template.base_model_id,
-        effect_value: 0,
-        value1: template.value1,
-        value2: template.value2,
-        atr_typ1: template.atr_typ1,
-        atr_val1: template.atr_val1,
-        atr_typ2: template.atr_typ2,
-        atr_val2: template.atr_val2,
-        atr_typ3: template.atr_typ3,
-        atr_val3: template.atr_val3,
-        silver: template.silver,
-        mushrooms: template.mushrooms,
-        upgrade_count: 0,
-        gem_power: 0,
-        quality: 1,
-        is_washed: 0,
-    }
-}
-
 fn generate_shop_offers(
     container: &str,
     class_db: i64,
@@ -488,8 +457,7 @@ fn generate_shop_offers(
             .copied()
             .or_else(|| sf_data::ITEM_TEMPLATES.first())
             .expect("item catalog is not empty");
-        let shop_class = sf_data::shop_class_for(class_db, template.item_type);
-        offers.push(item_from_template(template, shop_class));
+        offers.push(sf_domain::item_instance_from_template(template, class_db));
     }
     offers
 }
@@ -2490,33 +2458,10 @@ impl Store {
             let free =
                 (0..sf_data::BAG_SLOTS).find(|slot| !used.contains(slot));
             if let Some(slot) = free {
-                let main_class =
-                    sf_data::shop_class_for(class, template.item_type);
-                let model_id =
-                    (main_class - 1).max(0) * 1000 + template.base_model_id;
-                sqlx::query(
-                    "INSERT INTO character_items
-                     (character_id, container, slot, item_type, gem_type, enchantment, model_id,
-                      effect_value, value1, value2, atr_typ1, atr_val1, atr_typ2, atr_val2,
-                      atr_typ3, atr_val3, silver, mushrooms, upgrade_count, gem_power, quality, is_washed)
-                     VALUES (?, 'bag', ?, ?, 0, 0, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0)",
-                )
-                .bind(character_id)
-                .bind(slot)
-                .bind(template.item_type)
-                .bind(model_id)
-                .bind(template.value1)
-                .bind(template.value2)
-                .bind(template.atr_typ1)
-                .bind(template.atr_val1)
-                .bind(template.atr_typ2)
-                .bind(template.atr_val2)
-                .bind(template.atr_typ3)
-                .bind(template.atr_val3)
-                .bind(template.silver)
-                .bind(template.mushrooms)
-                .execute(&mut *tx)
-                .await?;
+                let item =
+                    sf_domain::item_instance_from_template(template, class);
+                insert_item_tx(&mut tx, character_id, "bag", slot, &item)
+                    .await?;
             }
         }
         for slot in 1..=3 {

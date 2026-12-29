@@ -2,6 +2,7 @@ use sf_domain::{GameError, PollSnapshot, Session};
 use sf_protocol::command::CommandArguments;
 use sf_protocol::wire::Response;
 
+use super::fight::{FighterBody, push_fighter_body};
 use super::{ArgsExt, HandlerOutput, map_store_error};
 use crate::state::AppState;
 use crate::util::now_unix;
@@ -152,28 +153,21 @@ fn build_fight_response(
     push(&mut f, 0);
     push(&mut f, result.location);
     push(&mut f, 1);
-    push(&mut f, session.player_id);
-    f.push(c.name.clone());
-    push(&mut f, c.level);
-    push(&mut f, 10000);
-    push(&mut f, 10000);
-    for attr in c.attributes {
-        push(&mut f, attr);
-    }
-    for portrait_val in [
-        p.mouth, p.hair, p.brows, p.eyes, p.beards, p.nose, p.ears, p.extra,
-        p.horns,
-    ] {
-        push(&mut f, i64::from(portrait_val));
-    }
-    push(&mut f, p.influencer);
-    push(&mut f, c.race);
-    push(&mut f, c.gender);
-    push(&mut f, c.class);
-    for _ in 0..12 {
-        push(&mut f, 0);
-    }
-    for _ in 0..12 {
+    push_fighter_body(
+        &mut f,
+        &FighterBody {
+            id: session.player_id,
+            name: &c.name,
+            level: c.level,
+            health: 10_000,
+            attributes: c.attributes,
+            portrait: p,
+            race: c.race,
+            gender: c.gender,
+            class: c.class,
+        },
+    );
+    for _ in 0..24 {
         push(&mut f, 0);
     }
     push(&mut f, monster_id);
