@@ -24,6 +24,49 @@ pub async fn player_start_quest(
     Ok(HandlerOutput::poll_full(Response::new()))
 }
 
+pub async fn player_start_work(
+    state: &AppState,
+    session: &Session,
+    args: &CommandArguments<'_>,
+) -> Result<HandlerOutput, GameError> {
+    let hours = args.i(0, "hours")?;
+    if !(1..=10).contains(&hours) {
+        return Err(GameError::BadRequest);
+    }
+    state
+        .store
+        .start_work(session.player_id, hours, now_unix())
+        .await
+        .map_err(map_store_error)?;
+    Ok(HandlerOutput::poll_delta())
+}
+
+pub async fn player_stop_work(
+    state: &AppState,
+    session: &Session,
+) -> Result<HandlerOutput, GameError> {
+    state
+        .store
+        .stop_work(session.player_id)
+        .await
+        .map_err(map_store_error)?;
+    Ok(HandlerOutput::poll_delta())
+}
+
+pub async fn player_finish_work(
+    state: &AppState,
+    session: &Session,
+) -> Result<HandlerOutput, GameError> {
+    let reward = state
+        .store
+        .finish_work(session.player_id, now_unix())
+        .await
+        .map_err(map_store_error)?;
+    let mut response = Response::new();
+    response.push_raw("workreward", reward.to_string());
+    Ok(HandlerOutput::poll_delta_with(response))
+}
+
 pub async fn player_finish_quest(
     state: &AppState,
     session: &Session,
@@ -115,4 +158,233 @@ fn build_fight_response(
     resp.push_raw("winnerid", session.player_id.to_string());
     resp.push_raw("fightversion", "1".to_string());
     resp
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::dispatch;
+    use crate::config::Config;
+    use crate::state::AppState;
+    use sf_protocol::constants::{
+        DEFAULT_CRYPTO_ID, DEFAULT_CRYPTO_KEY, DEFAULT_SESSION_ID,
+    };
+    use sf_protocol::crypto::{HASH_CONST, sha1_hash};
+    use sf_protocol::wire::split_sections;
+
+    async fn create_and_login(state: &AppState, name: &str) -> Session {
+        let unauth = Session {
+            player_id: -1,
+            world_id: state.world_id,
+            session_id: DEFAULT_SESSION_ID.to_string(),
+            crypto_id: DEFAULT_CRYPTO_ID.to_string(),
+            crypto_key: DEFAULT_CRYPTO_KEY.to_string(),
+            login_count: 1,
+        };
+        let create_args = vec![
+            name.to_string(),
+            "secret".to_string(),
+            format!("{name}@example.com"),
+            "1".to_string(),
+            "2".to_string(),
+            "1".to_string(),
+            "4,303,301,4,301,6,3,3,3".to_string(),
+            "0".to_string(),
+            String::new(),
+            "en".to_string(),
+            String::new(),
+        ];
+        let refs: Vec<&str> = create_args.iter().map(String::as_str).collect();
+        dispatch(
+            state,
+            unauth.clone(),
+            "AccountCreate",
+            CommandArguments(refs),
+        )
+        .await
+        .unwrap();
+        let pw_hash = sha1_hash(&format!("secret{HASH_CONST}"));
+        let full_hash = sha1_hash(&format!("{pw_hash}1"));
+        let login_args = vec![
+            name.to_string(),
+            full_hash,
+            "1".to_string(),
+            "unity3d_webplayer".to_string(),
+            String::new(),
+            "327000000000".to_string(),
+            String::new(),
+            String::new(),
+            "0".to_string(),
+            "2".to_string(),
+        ];
+        let refs: Vec<&str> = login_args.iter().map(String::as_str).collect();
+        let login =
+            dispatch(state, unauth, "AccountLogin", CommandArguments(refs))
+                .await
+                .unwrap();
+        let crypto_id = split_sections(&login)
+            .into_iter()
+            .find_map(|(key, value)| {
+                (key == "cryptoid").then(|| value.to_string())
+            })
+            .unwrap();
+        state
+            .store
+            .session_by_crypto_id(state.world_id, &crypto_id)
+            .await
+            .unwrap()
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn city_guard_work_flow() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(Config {
+            database: dir.path().join("test.db"),
+            redirect_http: false,
+            ..Config::default()
+        })
+        .await
+        .unwrap();
+        let session = create_and_login(&state, "WorkHero").await;
+        let initial = state
+            .store
+            .load_poll_snapshot(session.player_id)
+            .await
+            .unwrap();
+        assert_eq!(initial.character.level, 1);
+        assert_eq!(initial.character.silver, 100);
+        assert_eq!(initial.activity.typ, 0);
+        assert_eq!(initial.tavern.tfa, 6000);
+
+        for bad in ["0", "11", "-1"] {
+            let result = dispatch(
+                &state,
+                session.clone(),
+                "PlayerWorkStart",
+                CommandArguments(vec![bad]),
+            )
+            .await;
+            assert!(matches!(result, Err(GameError::BadRequest)));
+        }
+        let unchanged = state
+            .store
+            .load_poll_snapshot(session.player_id)
+            .await
+            .unwrap();
+        assert_eq!(unchanged.activity.typ, 0);
+
+        let started = dispatch(
+            &state,
+            session.clone(),
+            "PlayerWorkStart",
+            CommandArguments(vec!["3"]),
+        )
+        .await
+        .unwrap();
+        assert!(started.contains("characterstatus:"));
+        assert!(started.contains("wagesperhour:10"));
+        let working = state
+            .store
+            .load_poll_snapshot(session.player_id)
+            .await
+            .unwrap();
+        assert_eq!(working.activity.typ, 1);
+        assert_eq!(working.activity.sub_type, 3);
+        assert_eq!(
+            working.activity.busy_until - working.activity.started,
+            3 * 3600
+        );
+        assert_eq!(working.character.silver, 100);
+        assert_eq!(working.tavern.tfa, 6000);
+
+        let busy = dispatch(
+            &state,
+            session.clone(),
+            "PlayerWorkStart",
+            CommandArguments(vec!["1"]),
+        )
+        .await;
+        assert!(matches!(busy, Err(GameError::StillBusy)));
+
+        let early_finish = dispatch(
+            &state,
+            session.clone(),
+            "PlayerWorkFinished",
+            CommandArguments(vec![]),
+        )
+        .await;
+        assert!(matches!(early_finish, Err(GameError::StillBusy)));
+
+        let stopped = dispatch(
+            &state,
+            session.clone(),
+            "PlayerWorkStop",
+            CommandArguments(vec![]),
+        )
+        .await
+        .unwrap();
+        assert!(stopped.contains("characterstatus:"));
+        let idle = state
+            .store
+            .load_poll_snapshot(session.player_id)
+            .await
+            .unwrap();
+        assert_eq!(idle.activity.typ, 0);
+        assert_eq!(idle.character.silver, 100);
+
+        let stop_again = dispatch(
+            &state,
+            session.clone(),
+            "PlayerWorkStop",
+            CommandArguments(vec![]),
+        )
+        .await;
+        assert!(matches!(stop_again, Err(GameError::NotWorking)));
+        let finish_idle = dispatch(
+            &state,
+            session.clone(),
+            "PlayerWorkFinished",
+            CommandArguments(vec![]),
+        )
+        .await;
+        assert!(matches!(finish_idle, Err(GameError::NotWorking)));
+
+        // Seed a completed shift in the past and collect it.
+        state
+            .store
+            .start_work(session.player_id, 2, 1_000)
+            .await
+            .unwrap();
+        dispatch(&state, session.clone(), "Poll", CommandArguments(vec![]))
+            .await
+            .unwrap();
+        let finished = dispatch(
+            &state,
+            session.clone(),
+            "PlayerWorkFinished",
+            CommandArguments(vec![]),
+        )
+        .await
+        .unwrap();
+        assert!(finished.contains("workreward:20"));
+        assert!(finished.contains("characterstatus:"));
+        assert!(finished.contains("resources:"));
+        let paid = state
+            .store
+            .load_poll_snapshot(session.player_id)
+            .await
+            .unwrap();
+        assert_eq!(paid.activity.typ, 0);
+        assert_eq!(paid.character.silver, 120);
+
+        let collect_again = dispatch(
+            &state,
+            session.clone(),
+            "PlayerWorkFinished",
+            CommandArguments(vec![]),
+        )
+        .await;
+        assert!(matches!(collect_again, Err(GameError::NotWorking)));
+    }
 }

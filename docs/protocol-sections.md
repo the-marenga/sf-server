@@ -19,7 +19,7 @@ Positional values use `/` separators inside a `key:value` section. Sections are 
 | `storeitemsshakes`, `storeitemsfidget`, `itemlevelshop` | `poll/shops.rs` | 6 shop items each + trailing slash, dynamic per character |
 | `companionequipment` | `poll/shops.rs` | 3 companion equipment sets (10 items each) + trailing slash |
 | `expeditionstate` / `expeditioncrossroad` / `expeditionmonster` / `expeditionhalftime` | `poll/expeditions.rs::push_active_expedition` | emitted only while an expedition is active |
-| `ownplayername.r`, `owndescription.s`, `maxrank`, `timestamp`, `events` | `poll/mod.rs::compose_full` | dynamic header/meta fields |
+| `ownplayername.r`, `owndescription.s`, `maxrank`, `timestamp`, `events`, `wagesperhour` | `poll/mod.rs::compose_full` | dynamic header/meta fields; `wagesperhour` is the level-based city-guard hourly wage in silver |
 | `fortressunits` | static defaults | official empty-unit payload |
 
 ## Static defaults

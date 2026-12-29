@@ -36,7 +36,6 @@ pub const STATIC_SECTIONS: &[(&str, &str)] = &[
     ("unitlevel(4)", "5/25/25/25/"),
     ("petsdefensetype", "2"),
     ("singleportalenemylevel", "0"),
-    ("wagesperhour", "10"),
     ("dragongoldbonus", "30"),
     ("maxupgradelevel", "20"),
     ("cidstring", "no_cid"),

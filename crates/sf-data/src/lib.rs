@@ -1,6 +1,8 @@
 mod attribute_costs;
+mod city_guard;
 
 pub use attribute_costs::{ATTRIBUTE_COST_CAP, attribute_cost};
+pub use city_guard::guard_wage_per_hour;
 
 pub const MAX_CLASS: i64 = 13;
 pub const MAX_RACE: i64 = 8;
