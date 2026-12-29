@@ -51,7 +51,9 @@ async fn create_login_snapshot_and_quest_flow() {
                 portrait: portrait(),
             })
             .await,
-        Err(sf_store::StoreError::CharacterExists)
+        Err(sf_store::StoreError::Game(
+            sf_domain::GameError::CharacterExists
+        ))
     ));
 
     let login = store.find_login(world_id, "hero").await.unwrap().unwrap();

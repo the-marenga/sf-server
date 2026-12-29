@@ -70,12 +70,7 @@ impl HandlerOutput {
 
 pub fn map_store_error(error: StoreError) -> GameError {
     match error {
-        StoreError::CharacterExists => GameError::CharacterExists,
-        StoreError::NotEnoughMoney => GameError::NotEnoughMoney,
-        StoreError::NotEnoughCoins => GameError::NotEnoughCoins,
-        StoreError::StillBusy => GameError::StillBusy,
-        StoreError::NotWorking => GameError::NotWorking,
-        StoreError::BadRequest => GameError::BadRequest,
+        StoreError::Game(error) => error,
         StoreError::NotFound => GameError::InvalidAuth,
         other => {
             tracing::error!("internal store error: {other}");

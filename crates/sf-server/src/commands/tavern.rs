@@ -472,7 +472,9 @@ mod tests {
 
         assert!(matches!(
             state.store.gamble_gold(session.player_id, 101, false).await,
-            Err(sf_store::StoreError::NotEnoughMoney)
+            Err(sf_store::StoreError::Game(
+                sf_domain::GameError::NotEnoughMoney
+            ))
         ));
         assert!(matches!(
             state
@@ -483,7 +485,7 @@ mod tests {
                     true
                 )
                 .await,
-            Err(sf_store::StoreError::BadRequest)
+            Err(sf_store::StoreError::Game(sf_domain::GameError::BadRequest))
         ));
 
         assert_eq!(
@@ -507,7 +509,9 @@ mod tests {
                 .store
                 .gamble_mushrooms(session.player_id, 31, false)
                 .await,
-            Err(sf_store::StoreError::NotEnoughCoins)
+            Err(sf_store::StoreError::Game(
+                sf_domain::GameError::NotEnoughCoins
+            ))
         ));
 
         // Command wiring: response carries the signed delta and updates resources.

@@ -5,8 +5,8 @@ use rand::RngExt;
 use rand::distr::Alphanumeric;
 use sf_domain::{
     ActiveExpeditionData, ActivityData, ArenaData, CharacterData,
-    ExpeditionData, ItemInstanceData, PollSnapshot, Portrait, PortraitData,
-    QuestData, Session, SettingsData, TavernData,
+    ExpeditionData, GameError, ItemInstanceData, PollSnapshot, Portrait,
+    PortraitData, QuestData, Session, SettingsData, TavernData,
 };
 use sqlx::sqlite::{
     SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions,
@@ -20,20 +20,10 @@ pub enum StoreError {
     Db(#[from] sqlx::Error),
     #[error(transparent)]
     Migrate(#[from] sqlx::migrate::MigrateError),
-    #[error("character exists")]
-    CharacterExists,
+    #[error(transparent)]
+    Game(#[from] GameError),
     #[error("not found")]
     NotFound,
-    #[error("need more gold")]
-    NotEnoughMoney,
-    #[error("need more coins")]
-    NotEnoughCoins,
-    #[error("still busy")]
-    StillBusy,
-    #[error("you are not working")]
-    NotWorking,
-    #[error("bad request")]
-    BadRequest,
 }
 
 /// Maximum gold wager (100 million gold, stored as silver).
@@ -837,7 +827,7 @@ impl Store {
                 .bind(character_id)
                 .fetch_optional(&mut *tx)
                 .await?
-                .ok_or(StoreError::BadRequest)?;
+                .ok_or(StoreError::Game(GameError::BadRequest))?;
         let class_db: i64 = row.try_get("class")?;
         let level: i64 = row.try_get("level")?;
         Self::ensure_shops_tx(&mut tx, character_id, class_db, level).await?;
@@ -850,12 +840,14 @@ impl Store {
         character_id: i64,
         mv: &ItemMove,
     ) -> Result<(), StoreError> {
-        let from_container =
-            place_to_container(mv.from_place).ok_or(StoreError::BadRequest)?;
-        let from_slot =
-            mv.from_pos.checked_sub(1).ok_or(StoreError::BadRequest)?;
+        let from_container = place_to_container(mv.from_place)
+            .ok_or(StoreError::Game(GameError::BadRequest))?;
+        let from_slot = mv
+            .from_pos
+            .checked_sub(1)
+            .ok_or(StoreError::Game(GameError::BadRequest))?;
         if !(0..container_slot_limit(from_container)).contains(&from_slot) {
-            return Err(StoreError::BadRequest);
+            return Err(StoreError::Game(GameError::BadRequest));
         }
 
         let mut tx = self.pool.begin().await?;
@@ -866,7 +858,7 @@ impl Store {
         .bind(character_id)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or(StoreError::BadRequest)?;
+        .ok_or(StoreError::Game(GameError::BadRequest))?;
         let class_db: i64 = char_row.try_get("class")?;
         let level: i64 = char_row.try_get("level")?;
         let silver: i64 = char_row.try_get("silver")?;
@@ -879,9 +871,9 @@ impl Store {
         let mut source =
             load_item_tx(&mut tx, character_id, from_container, from_slot)
                 .await?
-                .ok_or(StoreError::BadRequest)?;
+                .ok_or(StoreError::Game(GameError::BadRequest))?;
         if !item_matches_ident(&source, &mv.ident) {
-            return Err(StoreError::BadRequest);
+            return Err(StoreError::Game(GameError::BadRequest));
         }
 
         // Blacksmith pseudo-destination: `<action>` / `-1`.
@@ -890,7 +882,7 @@ impl Store {
             if !is_player_owned_container(from_container)
                 || sf_data::item_slot_for_type(source.item_type).is_none()
             {
-                return Err(StoreError::BadRequest);
+                return Err(StoreError::Game(GameError::BadRequest));
             }
             match mv.to_place {
                 201 => {
@@ -914,10 +906,12 @@ impl Store {
                     let socket = matches!(mv.to_place, 202 | 212);
                     if socket {
                         if source.gem_type != 0 {
-                            return Err(StoreError::BadRequest);
+                            return Err(StoreError::Game(
+                                GameError::BadRequest,
+                            ));
                         }
                     } else if source.gem_type < 10 {
-                        return Err(StoreError::BadRequest);
+                        return Err(StoreError::Game(GameError::BadRequest));
                     }
                     let (metal_cost, arcane_cost, mushroom_cost) =
                         match mv.to_place {
@@ -931,7 +925,9 @@ impl Store {
                         || arcane < arcane_cost
                         || mushrooms < mushroom_cost
                     {
-                        return Err(StoreError::NotEnoughMoney);
+                        return Err(StoreError::Game(
+                            GameError::NotEnoughMoney,
+                        ));
                     }
                     sqlx::query(
                         "UPDATE characters
@@ -965,10 +961,10 @@ impl Store {
         // Potion-use pseudo-destination: `1/0`.
         if mv.to_place == 1 && mv.to_pos == 0 {
             if !is_player_owned_container(from_container) {
-                return Err(StoreError::BadRequest);
+                return Err(StoreError::Game(GameError::BadRequest));
             }
-            let raw_type =
-                potion_raw_type(&source).ok_or(StoreError::BadRequest)?;
+            let raw_type = potion_raw_type(&source)
+                .ok_or(StoreError::Game(GameError::BadRequest))?;
             let slots: Vec<i64> = sqlx::query_scalar(
                 "SELECT slot FROM active_potions WHERE character_id = ?",
             )
@@ -977,7 +973,7 @@ impl Store {
             .await?;
             let free_slot = (0..3).find(|slot| !slots.contains(slot));
             let Some(free_slot) = free_slot else {
-                return Err(StoreError::BadRequest);
+                return Err(StoreError::Game(GameError::BadRequest));
             };
             delete_item_tx(&mut tx, character_id, from_container, from_slot)
                 .await?;
@@ -995,21 +991,24 @@ impl Store {
             return Ok(());
         }
 
-        let to_container =
-            place_to_container(mv.to_place).ok_or(StoreError::BadRequest)?;
-        let to_slot = mv.to_pos.checked_sub(1).ok_or(StoreError::BadRequest)?;
+        let to_container = place_to_container(mv.to_place)
+            .ok_or(StoreError::Game(GameError::BadRequest))?;
+        let to_slot = mv
+            .to_pos
+            .checked_sub(1)
+            .ok_or(StoreError::Game(GameError::BadRequest))?;
         if !(0..container_slot_limit(to_container)).contains(&to_slot) {
-            return Err(StoreError::BadRequest);
+            return Err(StoreError::Game(GameError::BadRequest));
         }
         let source_is_shop = is_shop_container(from_container);
         let dest_is_shop = is_shop_container(to_container);
         if source_is_shop && dest_is_shop {
-            return Err(StoreError::BadRequest);
+            return Err(StoreError::Game(GameError::BadRequest));
         }
 
         if from_container == "reward" {
             if !is_player_owned_container(to_container) {
-                return Err(StoreError::BadRequest);
+                return Err(StoreError::Game(GameError::BadRequest));
             }
             let dest =
                 load_item_tx(&mut tx, character_id, to_container, to_slot)
@@ -1019,7 +1018,7 @@ impl Store {
                     &source, to_container, to_slot, class_db,
                 )
             {
-                return Err(StoreError::BadRequest);
+                return Err(StoreError::Game(GameError::BadRequest));
             }
             delete_item_tx(&mut tx, character_id, from_container, from_slot)
                 .await?;
@@ -1031,12 +1030,12 @@ impl Store {
             return Ok(());
         }
         if to_container == "reward" {
-            return Err(StoreError::BadRequest);
+            return Err(StoreError::Game(GameError::BadRequest));
         }
 
         if source_is_shop {
             if !is_player_owned_container(to_container) {
-                return Err(StoreError::BadRequest);
+                return Err(StoreError::Game(GameError::BadRequest));
             }
             let dest =
                 load_item_tx(&mut tx, character_id, to_container, to_slot)
@@ -1044,10 +1043,10 @@ impl Store {
             if !validate_item_placement(
                 &source, to_container, to_slot, class_db,
             ) {
-                return Err(StoreError::BadRequest);
+                return Err(StoreError::Game(GameError::BadRequest));
             }
             if source.silver > silver || source.mushrooms > mushrooms {
-                return Err(StoreError::NotEnoughMoney);
+                return Err(StoreError::Game(GameError::NotEnoughMoney));
             }
             sqlx::query(
                 "UPDATE characters SET silver = ?, mushrooms = ? WHERE id = ?",
@@ -1080,7 +1079,7 @@ impl Store {
                     generate_shop_offers(from_container, class_db, level);
                 let replacement = offers
                     .get(from_slot as usize)
-                    .ok_or(StoreError::BadRequest)?;
+                    .ok_or(StoreError::Game(GameError::BadRequest))?;
                 insert_item_tx(
                     &mut tx, character_id, from_container, from_slot,
                     replacement,
@@ -1089,7 +1088,7 @@ impl Store {
             }
         } else if dest_is_shop {
             if !is_player_owned_container(from_container) {
-                return Err(StoreError::BadRequest);
+                return Err(StoreError::Game(GameError::BadRequest));
             }
             delete_item_tx(&mut tx, character_id, from_container, from_slot)
                 .await?;
@@ -1105,7 +1104,7 @@ impl Store {
             if !is_player_owned_container(from_container)
                 || !is_player_owned_container(to_container)
             {
-                return Err(StoreError::BadRequest);
+                return Err(StoreError::Game(GameError::BadRequest));
             }
             if from_container == to_container && from_slot == to_slot {
                 tx.commit().await?;
@@ -1117,14 +1116,14 @@ impl Store {
             if !validate_item_placement(
                 &source, to_container, to_slot, class_db,
             ) {
-                return Err(StoreError::BadRequest);
+                return Err(StoreError::Game(GameError::BadRequest));
             }
             if let Some(dest_item) = &dest
                 && !validate_item_placement(
                     dest_item, from_container, from_slot, class_db,
                 )
             {
-                return Err(StoreError::BadRequest);
+                return Err(StoreError::Game(GameError::BadRequest));
             }
             delete_item_tx(&mut tx, character_id, from_container, from_slot)
                 .await?;
@@ -1165,7 +1164,7 @@ impl Store {
         .await?;
         let slot = (0..container_slot_limit("reward"))
             .find(|slot| !used.contains(slot))
-            .ok_or(StoreError::BadRequest)?;
+            .ok_or(StoreError::Game(GameError::BadRequest))?;
         insert_item_tx(&mut tx, character_id, "reward", slot, item).await?;
         tx.commit().await?;
         Ok(slot)
@@ -1179,7 +1178,7 @@ impl Store {
         let container = match shop_arg {
             1 => "shop_weapon",
             2 => "shop_magic",
-            _ => return Err(StoreError::BadRequest),
+            _ => return Err(StoreError::Game(GameError::BadRequest)),
         };
         let mut tx = self.pool.begin().await?;
         let row = sqlx::query(
@@ -1188,12 +1187,12 @@ impl Store {
         .bind(character_id)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or(StoreError::BadRequest)?;
+        .ok_or(StoreError::Game(GameError::BadRequest))?;
         let class_db: i64 = row.try_get("class")?;
         let level: i64 = row.try_get("level")?;
         let mushrooms: i64 = row.try_get("mushrooms")?;
         if mushrooms < 1 {
-            return Err(StoreError::NotEnoughMoney);
+            return Err(StoreError::Game(GameError::NotEnoughMoney));
         }
         Self::ensure_shops_tx(&mut tx, character_id, class_db, level).await?;
         sqlx::query(
@@ -1232,7 +1231,7 @@ impl Store {
         .fetch_one(&mut *tx)
         .await?;
         if exists > 0 {
-            return Err(StoreError::CharacterExists);
+            return Err(StoreError::Game(GameError::CharacterExists));
         }
         let created_at = now_unix();
         let id = Self::insert_character_tx(
@@ -1444,11 +1443,11 @@ impl Store {
 
         let waiting = update.now < next_free_fight;
         if waiting && !update.use_mushroom {
-            return Err(StoreError::StillBusy);
+            return Err(StoreError::Game(GameError::StillBusy));
         }
         let mushrooms_spent = if waiting && update.use_mushroom {
             if mushrooms < 1 {
-                return Err(StoreError::NotEnoughMoney);
+                return Err(StoreError::Game(GameError::NotEnoughMoney));
             }
             1
         } else {
@@ -1979,7 +1978,7 @@ impl Store {
                 .fetch_one(&mut *tx)
                 .await?;
         if mushrooms < 1 {
-            return Err(StoreError::NotEnoughMoney);
+            return Err(StoreError::Game(GameError::NotEnoughMoney));
         }
         sqlx::query(
             "UPDATE characters SET race = ?, gender = ?, mushrooms = mushrooms - 1 WHERE id = ?",
@@ -2029,7 +2028,7 @@ impl Store {
         let current_mount: i64 = row.try_get("mount")?;
         let current_end: i64 = row.try_get("mount_end")?;
         if silver < silver_cost || mushrooms < mushroom_cost {
-            return Err(StoreError::NotEnoughMoney);
+            return Err(StoreError::Game(GameError::NotEnoughMoney));
         }
         let mount_end = if mount != current_mount || current_end < now {
             now + sf_data::MOUNT_DURATION_SECS
@@ -2056,10 +2055,10 @@ impl Store {
         attribute_type: i64,
     ) -> Result<(), StoreError> {
         if !(1..=5).contains(&attribute_type) {
-            return Err(StoreError::BadRequest);
+            return Err(StoreError::Game(GameError::BadRequest));
         }
         let idx = usize::try_from(attribute_type - 1)
-            .map_err(|_| StoreError::BadRequest)?;
+            .map_err(|_| StoreError::Game(GameError::BadRequest))?;
         let mut tx = self.pool.begin().await?;
         let row = sqlx::query(
             "SELECT c.silver,
@@ -2075,7 +2074,7 @@ impl Store {
         .bind(character_id)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or(StoreError::BadRequest)?;
+        .ok_or(StoreError::Game(GameError::BadRequest))?;
         let silver: i64 = row.try_get("silver")?;
         let mut attributes = [
             row.try_get::<i64, _>("strength")?,
@@ -2093,13 +2092,14 @@ impl Store {
         ];
         let next = attributes[idx]
             .checked_add(1)
-            .ok_or(StoreError::BadRequest)?;
+            .ok_or(StoreError::Game(GameError::BadRequest))?;
         let cost = sf_data::attribute_cost(bought[idx]);
         if silver < cost {
-            return Err(StoreError::NotEnoughMoney);
+            return Err(StoreError::Game(GameError::NotEnoughMoney));
         }
-        let next_bought =
-            bought[idx].checked_add(1).ok_or(StoreError::BadRequest)?;
+        let next_bought = bought[idx]
+            .checked_add(1)
+            .ok_or(StoreError::Game(GameError::BadRequest))?;
         attributes[idx] = next;
         bought[idx] = next_bought;
         sqlx::query("UPDATE characters SET silver = ? WHERE id = ?")
@@ -2144,21 +2144,23 @@ impl Store {
         won: bool,
     ) -> Result<i64, StoreError> {
         if amount <= 0 || amount > MAX_GOLD_GAMBLE_SILVER {
-            return Err(StoreError::BadRequest);
+            return Err(StoreError::Game(GameError::BadRequest));
         }
         let mut tx = self.pool.begin().await?;
         let row = sqlx::query("SELECT silver FROM characters WHERE id = ?")
             .bind(character_id)
             .fetch_optional(&mut *tx)
             .await?
-            .ok_or(StoreError::BadRequest)?;
+            .ok_or(StoreError::Game(GameError::BadRequest))?;
         let silver: i64 = row.try_get("silver")?;
         if silver < amount {
-            return Err(StoreError::NotEnoughMoney);
+            return Err(StoreError::Game(GameError::NotEnoughMoney));
         }
         let (new_silver, delta) = if won {
             (
-                silver.checked_add(amount).ok_or(StoreError::BadRequest)?,
+                silver
+                    .checked_add(amount)
+                    .ok_or(StoreError::Game(GameError::BadRequest))?,
                 amount,
             )
         } else {
@@ -2180,23 +2182,23 @@ impl Store {
         won: bool,
     ) -> Result<i64, StoreError> {
         if amount <= 0 {
-            return Err(StoreError::BadRequest);
+            return Err(StoreError::Game(GameError::BadRequest));
         }
         let mut tx = self.pool.begin().await?;
         let row = sqlx::query("SELECT mushrooms FROM characters WHERE id = ?")
             .bind(character_id)
             .fetch_optional(&mut *tx)
             .await?
-            .ok_or(StoreError::BadRequest)?;
+            .ok_or(StoreError::Game(GameError::BadRequest))?;
         let mushrooms: i64 = row.try_get("mushrooms")?;
         if mushrooms < amount {
-            return Err(StoreError::NotEnoughCoins);
+            return Err(StoreError::Game(GameError::NotEnoughCoins));
         }
         let (new_mushrooms, delta) = if won {
             (
                 mushrooms
                     .checked_add(amount)
-                    .ok_or(StoreError::BadRequest)?,
+                    .ok_or(StoreError::Game(GameError::BadRequest))?,
                 amount,
             )
         } else {
@@ -2218,21 +2220,24 @@ impl Store {
         now: i64,
     ) -> Result<(), StoreError> {
         if !(1..=10).contains(&hours) {
-            return Err(StoreError::BadRequest);
+            return Err(StoreError::Game(GameError::BadRequest));
         }
-        let duration = hours.checked_mul(3600).ok_or(StoreError::BadRequest)?;
-        let busy_until =
-            now.checked_add(duration).ok_or(StoreError::BadRequest)?;
+        let duration = hours
+            .checked_mul(3600)
+            .ok_or(StoreError::Game(GameError::BadRequest))?;
+        let busy_until = now
+            .checked_add(duration)
+            .ok_or(StoreError::Game(GameError::BadRequest))?;
         let mut tx = self.pool.begin().await?;
         let row =
             sqlx::query("SELECT typ FROM activities WHERE character_id = ?")
                 .bind(character_id)
                 .fetch_optional(&mut *tx)
                 .await?
-                .ok_or(StoreError::BadRequest)?;
+                .ok_or(StoreError::Game(GameError::BadRequest))?;
         let typ: i64 = row.try_get("typ")?;
         if typ != 0 {
-            return Err(StoreError::StillBusy);
+            return Err(StoreError::Game(GameError::StillBusy));
         }
         sqlx::query(
             "UPDATE activities
@@ -2256,10 +2261,10 @@ impl Store {
                 .bind(character_id)
                 .fetch_optional(&mut *tx)
                 .await?
-                .ok_or(StoreError::BadRequest)?;
+                .ok_or(StoreError::Game(GameError::BadRequest))?;
         let typ: i64 = row.try_get("typ")?;
         if typ != 1 {
-            return Err(StoreError::NotWorking);
+            return Err(StoreError::Game(GameError::NotWorking));
         }
         sqlx::query(
             "UPDATE activities
@@ -2288,23 +2293,23 @@ impl Store {
         .bind(character_id)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or(StoreError::BadRequest)?;
+        .ok_or(StoreError::Game(GameError::BadRequest))?;
         let typ: i64 = row.try_get("typ")?;
         if typ != 1 {
-            return Err(StoreError::NotWorking);
+            return Err(StoreError::Game(GameError::NotWorking));
         }
         let busy_until: i64 = row.try_get("busy_until")?;
         if busy_until > now {
-            return Err(StoreError::StillBusy);
+            return Err(StoreError::Game(GameError::StillBusy));
         }
         let hours: i64 = row.try_get("sub_type")?;
         if !(1..=10).contains(&hours) {
-            return Err(StoreError::BadRequest);
+            return Err(StoreError::Game(GameError::BadRequest));
         }
         let level: i64 = row.try_get("level")?;
         let reward = sf_data::guard_wage_per_hour(level)
             .checked_mul(hours)
-            .ok_or(StoreError::BadRequest)?;
+            .ok_or(StoreError::Game(GameError::BadRequest))?;
         sqlx::query(
             "UPDATE activities
              SET typ = 0, sub_type = 0, started = 0, busy_until = 0
@@ -2345,7 +2350,7 @@ impl Store {
         .await?;
         let typ: i64 = row.try_get("typ")?;
         if typ != 0 {
-            return Err(StoreError::StillBusy);
+            return Err(StoreError::Game(GameError::StillBusy));
         }
         let mount: i64 = row.try_get("mount")?;
         let mount_end: i64 = row.try_get("mount_end")?;
@@ -2359,7 +2364,7 @@ impl Store {
         let length = (base_len as f32 * factor.ceil().max(0.0)) as i64;
         let tfa: i64 = row.try_get("tfa")?;
         if tfa < length {
-            return Err(StoreError::StillBusy);
+            return Err(StoreError::Game(GameError::StillBusy));
         }
         sqlx::query(
             "UPDATE activities SET typ = 2, sub_type = ?, started = ?, busy_until = ? WHERE character_id = ?",
@@ -2409,11 +2414,11 @@ impl Store {
         .await?;
         let typ: i64 = row.try_get("typ")?;
         if typ != 2 {
-            return Err(StoreError::StillBusy);
+            return Err(StoreError::Game(GameError::StillBusy));
         }
         let busy_until: i64 = row.try_get("busy_until")?;
         if busy_until > now {
-            return Err(StoreError::StillBusy);
+            return Err(StoreError::Game(GameError::StillBusy));
         }
         let sub_type: i64 = row.try_get("sub_type")?;
         let prefix = match sub_type {
@@ -2572,7 +2577,7 @@ impl Store {
         .await?;
         let typ: i64 = row.try_get("typ")?;
         if typ != 0 {
-            return Err(StoreError::StillBusy);
+            return Err(StoreError::Game(GameError::StillBusy));
         }
         let mount: i64 = row.try_get("mount")?;
         let mount_end: i64 = row.try_get("mount_end")?;
@@ -2581,7 +2586,7 @@ impl Store {
         let length = (alu_sec as f32 * factor.ceil().max(0.0)) as i64;
         let tfa: i64 = row.try_get("tfa")?;
         if tfa < length {
-            return Err(StoreError::StillBusy);
+            return Err(StoreError::Game(GameError::StillBusy));
         }
         let target: i64 = row.try_get("target")?;
         sqlx::query("DELETE FROM active_expeditions WHERE character_id = ?")
