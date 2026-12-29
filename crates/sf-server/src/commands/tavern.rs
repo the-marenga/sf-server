@@ -24,6 +24,46 @@ pub async fn player_start_quest(
     Ok(HandlerOutput::poll_full(Response::new()))
 }
 
+pub async fn player_gamble_gold(
+    state: &AppState,
+    session: &Session,
+    args: &CommandArguments<'_>,
+) -> Result<HandlerOutput, GameError> {
+    let amount = args.i(0, "amount")?;
+    if amount <= 0 {
+        return Err(GameError::BadRequest);
+    }
+    let won = sf_store::Store::roll_shell_game_win();
+    let delta = state
+        .store
+        .gamble_gold(session.player_id, amount, won)
+        .await
+        .map_err(map_store_error)?;
+    let mut response = Response::new();
+    response.push_raw("gamblegoldvalue", delta.to_string());
+    Ok(HandlerOutput::poll_delta_with(response))
+}
+
+pub async fn player_gamble_coins(
+    state: &AppState,
+    session: &Session,
+    args: &CommandArguments<'_>,
+) -> Result<HandlerOutput, GameError> {
+    let amount = args.i(0, "amount")?;
+    if amount <= 0 {
+        return Err(GameError::BadRequest);
+    }
+    let won = sf_store::Store::roll_shell_game_win();
+    let delta = state
+        .store
+        .gamble_mushrooms(session.player_id, amount, won)
+        .await
+        .map_err(map_store_error)?;
+    let mut response = Response::new();
+    response.push_raw("gamblecoinvalue", delta.to_string());
+    Ok(HandlerOutput::poll_delta_with(response))
+}
+
 pub async fn player_start_work(
     state: &AppState,
     session: &Session,
@@ -386,5 +426,180 @@ mod tests {
         )
         .await;
         assert!(matches!(collect_again, Err(GameError::NotWorking)));
+    }
+    #[tokio::test]
+    async fn shell_game_bets_persist_and_validate() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(Config {
+            database: dir.path().join("test.db"),
+            redirect_http: false,
+            ..Config::default()
+        })
+        .await
+        .unwrap();
+        let session = create_and_login(&state, "GambleHero").await;
+
+        // Deterministic settlement checks.
+        assert_eq!(
+            state
+                .store
+                .gamble_gold(session.player_id, 40, true)
+                .await
+                .unwrap(),
+            40
+        );
+        let snap = state
+            .store
+            .load_poll_snapshot(session.player_id)
+            .await
+            .unwrap();
+        assert_eq!(snap.character.silver, 140);
+
+        assert_eq!(
+            state
+                .store
+                .gamble_gold(session.player_id, 40, false)
+                .await
+                .unwrap(),
+            -40
+        );
+        let snap = state
+            .store
+            .load_poll_snapshot(session.player_id)
+            .await
+            .unwrap();
+        assert_eq!(snap.character.silver, 100);
+
+        assert!(matches!(
+            state.store.gamble_gold(session.player_id, 101, false).await,
+            Err(sf_store::StoreError::NotEnoughMoney)
+        ));
+        assert!(matches!(
+            state
+                .store
+                .gamble_gold(
+                    session.player_id,
+                    sf_store::MAX_GOLD_GAMBLE_SILVER + 1,
+                    true
+                )
+                .await,
+            Err(sf_store::StoreError::BadRequest)
+        ));
+
+        assert_eq!(
+            state
+                .store
+                .gamble_mushrooms(session.player_id, 5, true)
+                .await
+                .unwrap(),
+            5
+        );
+        assert_eq!(
+            state
+                .store
+                .gamble_mushrooms(session.player_id, 5, false)
+                .await
+                .unwrap(),
+            -5
+        );
+        assert!(matches!(
+            state
+                .store
+                .gamble_mushrooms(session.player_id, 31, false)
+                .await,
+            Err(sf_store::StoreError::NotEnoughCoins)
+        ));
+
+        // Command wiring: response carries the signed delta and updates resources.
+        let gold_response = dispatch(
+            &state,
+            session.clone(),
+            "PlayerGambleGold",
+            CommandArguments(vec!["1"]),
+        )
+        .await
+        .unwrap();
+        let gold_sections = split_sections(&gold_response);
+        let gold_delta = gold_sections
+            .iter()
+            .find_map(|(key, value)| {
+                (*key == "gamblegoldvalue").then(|| value.parse::<i64>())
+            })
+            .expect("gamblegoldvalue section")
+            .unwrap();
+        assert!(matches!(gold_delta, 1 | -1));
+        let snap = state
+            .store
+            .load_poll_snapshot(session.player_id)
+            .await
+            .unwrap();
+        assert_eq!(snap.character.silver, 100 + gold_delta);
+
+        let coin_response = dispatch(
+            &state,
+            session.clone(),
+            "PlayerGambleCoins",
+            CommandArguments(vec!["2"]),
+        )
+        .await
+        .unwrap();
+        let coin_sections = split_sections(&coin_response);
+        let coin_delta = coin_sections
+            .iter()
+            .find_map(|(key, value)| {
+                (*key == "gamblecoinvalue").then(|| value.parse::<i64>())
+            })
+            .expect("gamblecoinvalue section")
+            .unwrap();
+        assert!(matches!(coin_delta, 2 | -2));
+        let snap = state
+            .store
+            .load_poll_snapshot(session.player_id)
+            .await
+            .unwrap();
+        assert_eq!(snap.character.mushrooms, 30 + coin_delta);
+
+        let before_invalid = snap.clone();
+        assert!(matches!(
+            dispatch(
+                &state,
+                session.clone(),
+                "PlayerGambleGold",
+                CommandArguments(vec!["0"]),
+            )
+            .await,
+            Err(GameError::BadRequest)
+        ));
+        assert!(matches!(
+            dispatch(
+                &state,
+                session.clone(),
+                "PlayerGambleCoins",
+                CommandArguments(vec!["-2"]),
+            )
+            .await,
+            Err(GameError::BadRequest)
+        ));
+        let too_many = (snap.character.mushrooms + 1).to_string();
+        assert!(matches!(
+            dispatch(
+                &state,
+                session.clone(),
+                "PlayerGambleCoins",
+                CommandArguments(vec![too_many.as_str()]),
+            )
+            .await,
+            Err(GameError::NotEnoughCoins)
+        ));
+        let snap = state
+            .store
+            .load_poll_snapshot(session.player_id)
+            .await
+            .unwrap();
+        assert_eq!(snap.character.silver, before_invalid.character.silver);
+        assert_eq!(
+            snap.character.mushrooms,
+            before_invalid.character.mushrooms
+        );
     }
 }

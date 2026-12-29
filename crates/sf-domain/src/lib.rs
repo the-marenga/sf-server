@@ -23,6 +23,8 @@ pub enum GameError {
     MissingArgument(&'static str),
     #[error("need more gold")]
     NotEnoughMoney,
+    #[error("need more coins")]
+    NotEnoughCoins,
     #[error("still busy")]
     StillBusy,
     #[error("you are not working")]
