@@ -612,7 +612,7 @@ mod tests {
                 CommandArguments(vec!["0"]),
             )
             .await,
-            Err(GameError::StillBusy)
+            Err(GameError::AdventureStillRunning)
         ));
         assert!(matches!(
             dispatch(
@@ -622,7 +622,7 @@ mod tests {
                 CommandArguments(vec![]),
             )
             .await,
-            Err(GameError::StillBusy)
+            Err(GameError::AdventureStillRunning)
         ));
 
         // Mushroom skip finishes the quest and returns a fight response.

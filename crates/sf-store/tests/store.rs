@@ -184,7 +184,7 @@ async fn quest_lifecycle_transitions_skip_inventory_and_daily_reset() {
     // Normal finish is refused while time remains.
     assert!(matches!(
         store.finish_quest(id, now + 1).await,
-        Err(StoreError::Game(GameError::StillBusy))
+        Err(StoreError::Game(GameError::AdventureStillRunning))
     ));
 
     // Mushroom skip charges one mushroom per started 10 minutes.
@@ -271,7 +271,7 @@ async fn quest_lifecycle_transitions_skip_inventory_and_daily_reset() {
         store
             .finish_quest_with_skip(id, QuestSkip::Quicksand, now + 21)
             .await,
-        Err(StoreError::Game(GameError::NotEnoughQuicksand))
+        Err(StoreError::Game(GameError::BadRequest))
     ));
     let after_failed = store.load_poll_snapshot(id).await.unwrap();
     assert_eq!(after_failed.activity.typ, 2);

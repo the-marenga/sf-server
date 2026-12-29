@@ -2493,14 +2493,16 @@ impl Store {
         .await?;
         let typ: i64 = row.try_get("typ")?;
         if typ != 2 {
-            return Err(StoreError::Game(GameError::StillBusy));
+            return Err(StoreError::Game(GameError::NotOnQuest));
         }
         let busy_until: i64 = row.try_get("busy_until")?;
         let remaining = (busy_until - now).max(0);
         match skip {
             QuestSkip::None => {
                 if remaining > 0 {
-                    return Err(StoreError::Game(GameError::StillBusy));
+                    return Err(StoreError::Game(
+                        GameError::AdventureStillRunning,
+                    ));
                 }
             }
             QuestSkip::Mushroom => {
@@ -2527,9 +2529,7 @@ impl Store {
                 if remaining > 0 {
                     let quicksand: i64 = row.try_get("quicksand")?;
                     if quicksand < 1 {
-                        return Err(StoreError::Game(
-                            GameError::NotEnoughQuicksand,
-                        ));
+                        return Err(StoreError::Game(GameError::BadRequest));
                     }
                     sqlx::query(
                         "UPDATE taverns SET quicksand = quicksand - 1 WHERE character_id = ?",

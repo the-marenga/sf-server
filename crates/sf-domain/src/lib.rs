@@ -29,13 +29,13 @@ pub enum GameError {
     StillBusy,
     #[error("you are not working")]
     NotWorking,
-    #[error("you are not on a quest")]
+    #[error("adventure still running")]
+    AdventureStillRunning,
+    #[error("you are not on an adventure")]
     NotOnQuest,
-    #[error("not enough thirst for adventure")]
+    #[error("need more adventurelust")]
     NotEnoughAdventure,
-    #[error("not enough quicksand glasses")]
-    NotEnoughQuicksand,
-    #[error("inventory is full")]
+    #[error("your backpack is full")]
     InventoryFull,
     #[error("internal server error")]
     Internal,
