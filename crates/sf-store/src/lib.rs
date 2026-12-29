@@ -26,6 +26,8 @@ pub enum StoreError {
     NotFound,
     #[error("need more gold")]
     NotEnoughMoney,
+    #[error("need more coins")]
+    NotEnoughCoins,
     #[error("still busy")]
     StillBusy,
     #[error("you are not working")]
@@ -33,6 +35,9 @@ pub enum StoreError {
     #[error("bad request")]
     BadRequest,
 }
+
+/// Maximum gold wager (100 million gold, stored as silver).
+pub const MAX_GOLD_GAMBLE_SILVER: i64 = 10_000_000_000;
 
 #[derive(Debug, Clone)]
 pub struct Store {
@@ -2126,6 +2131,84 @@ impl Store {
         .await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    pub fn roll_shell_game_win() -> bool {
+        rand::rng().random_range(0..3) == 0
+    }
+
+    pub async fn gamble_gold(
+        &self,
+        character_id: i64,
+        amount: i64,
+        won: bool,
+    ) -> Result<i64, StoreError> {
+        if amount <= 0 || amount > MAX_GOLD_GAMBLE_SILVER {
+            return Err(StoreError::BadRequest);
+        }
+        let mut tx = self.pool.begin().await?;
+        let row = sqlx::query("SELECT silver FROM characters WHERE id = ?")
+            .bind(character_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(StoreError::BadRequest)?;
+        let silver: i64 = row.try_get("silver")?;
+        if silver < amount {
+            return Err(StoreError::NotEnoughMoney);
+        }
+        let (new_silver, delta) = if won {
+            (
+                silver.checked_add(amount).ok_or(StoreError::BadRequest)?,
+                amount,
+            )
+        } else {
+            (silver - amount, -amount)
+        };
+        sqlx::query("UPDATE characters SET silver = ? WHERE id = ?")
+            .bind(new_silver)
+            .bind(character_id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(delta)
+    }
+
+    pub async fn gamble_mushrooms(
+        &self,
+        character_id: i64,
+        amount: i64,
+        won: bool,
+    ) -> Result<i64, StoreError> {
+        if amount <= 0 {
+            return Err(StoreError::BadRequest);
+        }
+        let mut tx = self.pool.begin().await?;
+        let row = sqlx::query("SELECT mushrooms FROM characters WHERE id = ?")
+            .bind(character_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(StoreError::BadRequest)?;
+        let mushrooms: i64 = row.try_get("mushrooms")?;
+        if mushrooms < amount {
+            return Err(StoreError::NotEnoughCoins);
+        }
+        let (new_mushrooms, delta) = if won {
+            (
+                mushrooms
+                    .checked_add(amount)
+                    .ok_or(StoreError::BadRequest)?,
+                amount,
+            )
+        } else {
+            (mushrooms - amount, -amount)
+        };
+        sqlx::query("UPDATE characters SET mushrooms = ? WHERE id = ?")
+            .bind(new_mushrooms)
+            .bind(character_id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(delta)
     }
 
     pub async fn start_work(

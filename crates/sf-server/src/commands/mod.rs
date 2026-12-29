@@ -72,6 +72,7 @@ pub fn map_store_error(error: StoreError) -> GameError {
     match error {
         StoreError::CharacterExists => GameError::CharacterExists,
         StoreError::NotEnoughMoney => GameError::NotEnoughMoney,
+        StoreError::NotEnoughCoins => GameError::NotEnoughCoins,
         StoreError::StillBusy => GameError::StillBusy,
         StoreError::NotWorking => GameError::NotWorking,
         StoreError::BadRequest => GameError::BadRequest,
@@ -127,6 +128,8 @@ enum Command {
     PlayerWorkStart,
     PlayerWorkStop,
     PlayerWorkFinished,
+    PlayerGambleGold,
+    PlayerGambleCoins,
     PlayerArenaEnemy,
     PlayerArenaFight,
     PlayerLookAt,
@@ -162,6 +165,8 @@ impl Command {
             "PlayerWorkStart" => Self::PlayerWorkStart,
             "PlayerWorkStop" => Self::PlayerWorkStop,
             "PlayerWorkFinished" => Self::PlayerWorkFinished,
+            "PlayerGambleGold" => Self::PlayerGambleGold,
+            "PlayerGambleCoins" => Self::PlayerGambleCoins,
             "PlayerArenaEnemy" => Self::PlayerArenaEnemy,
             "PlayerArenaFight" => Self::PlayerArenaFight,
             "PlayerLookAt" => Self::PlayerLookAt,
@@ -240,6 +245,12 @@ pub async fn dispatch(
         }
         Command::PlayerWorkFinished => {
             tavern::player_finish_work(state, &session).await?
+        }
+        Command::PlayerGambleGold => {
+            tavern::player_gamble_gold(state, &session, &args).await?
+        }
+        Command::PlayerGambleCoins => {
+            tavern::player_gamble_coins(state, &session, &args).await?
         }
         Command::PlayerArenaEnemy => {
             arena::player_arena_enemy(state, &session).await?
