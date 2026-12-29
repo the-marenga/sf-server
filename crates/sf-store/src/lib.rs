@@ -2044,6 +2044,89 @@ impl Store {
         Ok(())
     }
 
+    pub async fn buy_attribute(
+        &self,
+        character_id: i64,
+        attribute_type: i64,
+    ) -> Result<(), StoreError> {
+        if !(1..=5).contains(&attribute_type) {
+            return Err(StoreError::BadRequest);
+        }
+        let idx = usize::try_from(attribute_type - 1)
+            .map_err(|_| StoreError::BadRequest)?;
+        let mut tx = self.pool.begin().await?;
+        let row = sqlx::query(
+            "SELECT c.silver,
+                    at.strength, at.dexterity, at.intelligence,
+                    at.stamina, at.luck,
+                    at.bought_strength, at.bought_dexterity,
+                    at.bought_intelligence, at.bought_stamina,
+                    at.bought_luck
+             FROM characters c
+             JOIN character_attributes at ON at.character_id = c.id
+             WHERE c.id = ?",
+        )
+        .bind(character_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(StoreError::BadRequest)?;
+        let silver: i64 = row.try_get("silver")?;
+        let mut attributes = [
+            row.try_get::<i64, _>("strength")?,
+            row.try_get::<i64, _>("dexterity")?,
+            row.try_get::<i64, _>("intelligence")?,
+            row.try_get::<i64, _>("stamina")?,
+            row.try_get::<i64, _>("luck")?,
+        ];
+        let mut bought = [
+            row.try_get::<i64, _>("bought_strength")?,
+            row.try_get::<i64, _>("bought_dexterity")?,
+            row.try_get::<i64, _>("bought_intelligence")?,
+            row.try_get::<i64, _>("bought_stamina")?,
+            row.try_get::<i64, _>("bought_luck")?,
+        ];
+        let next = attributes[idx]
+            .checked_add(1)
+            .ok_or(StoreError::BadRequest)?;
+        let cost = sf_data::attribute_cost(bought[idx]);
+        if silver < cost {
+            return Err(StoreError::NotEnoughMoney);
+        }
+        let next_bought =
+            bought[idx].checked_add(1).ok_or(StoreError::BadRequest)?;
+        attributes[idx] = next;
+        bought[idx] = next_bought;
+        sqlx::query("UPDATE characters SET silver = ? WHERE id = ?")
+            .bind(silver - cost)
+            .bind(character_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "UPDATE character_attributes
+             SET strength = ?, dexterity = ?, intelligence = ?,
+                 stamina = ?, luck = ?,
+                 bought_strength = ?, bought_dexterity = ?,
+                 bought_intelligence = ?, bought_stamina = ?,
+                 bought_luck = ?
+             WHERE character_id = ?",
+        )
+        .bind(attributes[0])
+        .bind(attributes[1])
+        .bind(attributes[2])
+        .bind(attributes[3])
+        .bind(attributes[4])
+        .bind(bought[0])
+        .bind(bought[1])
+        .bind(bought[2])
+        .bind(bought[3])
+        .bind(bought[4])
+        .bind(character_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     pub async fn start_quest(
         &self,
         character_id: i64,

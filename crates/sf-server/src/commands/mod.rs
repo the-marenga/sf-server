@@ -113,6 +113,7 @@ enum Command {
     PlayerSetDescription,
     PlayerSetFace,
     PlayerMountBuy,
+    PlayerAttributeIncrease,
     PlayerAdventureStart,
     PlayerAdventureFinished,
     PlayerArenaEnemy,
@@ -144,6 +145,7 @@ impl Command {
             "PlayerSetDescription" => Self::PlayerSetDescription,
             "PlayerSetFace" => Self::PlayerSetFace,
             "PlayerMountBuy" => Self::PlayerMountBuy,
+            "PlayerAttributIncrease" => Self::PlayerAttributeIncrease,
             "PlayerAdventureStart" => Self::PlayerAdventureStart,
             "PlayerAdventureFinished" => Self::PlayerAdventureFinished,
             "PlayerArenaEnemy" => Self::PlayerArenaEnemy,
@@ -206,6 +208,9 @@ pub async fn dispatch(
         }
         Command::PlayerMountBuy => {
             character::player_mount_buy(state, &session, &args).await?
+        }
+        Command::PlayerAttributeIncrease => {
+            character::player_attribute_increase(state, &session, &args).await?
         }
         Command::PlayerAdventureStart => {
             tavern::player_start_quest(state, &session, &args).await?
