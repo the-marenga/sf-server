@@ -46,3 +46,9 @@ toml = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 tempfile = "3"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
