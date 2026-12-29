@@ -62,13 +62,14 @@ pub async fn player_attribute_increase(
     args: &CommandArguments<'_>,
 ) -> Result<HandlerOutput, GameError> {
     let attribute = args.i(0, "attribute")?;
-    let increase_to = args.i(1, "increase_to")?;
-    if !(1..=5).contains(&attribute) || increase_to <= 0 {
+    if !(1..=5).contains(&attribute) {
         return Err(GameError::BadRequest);
     }
+    // The official client sends a second argument (currently always 0), but
+    // the server computes the increment and price authoritatively.
     state
         .store
-        .buy_attribute(session.player_id, attribute, increase_to)
+        .buy_attribute(session.player_id, attribute)
         .await
         .map_err(map_store_error)?;
     Ok(HandlerOutput::poll_delta())
@@ -173,13 +174,13 @@ mod tests {
         state: &AppState,
         session: &Session,
         attribute: &str,
-        increase_to: &str,
+        extra: &str,
     ) -> Result<String, GameError> {
         dispatch(
             state,
             session.clone(),
             "PlayerAttributIncrease",
-            CommandArguments(vec![attribute, increase_to]),
+            CommandArguments(vec![attribute, extra]),
         )
         .await
     }
@@ -204,7 +205,8 @@ mod tests {
         assert_eq!(before.character.attribute_times_bought, [0; 5]);
         assert_eq!(before.character.silver, 100);
 
-        let response = increase(&state, &session, "1", "4").await.unwrap();
+        // Match the official client payload shape: `attribute/0`.
+        let response = increase(&state, &session, "1", "0").await.unwrap();
         assert!(response.contains("ownplayersavecharacter:"));
         assert!(response.contains("resources:"));
         let after = state
@@ -228,7 +230,7 @@ mod tests {
         assert_eq!(after.character.silver, 45);
 
         // First point on a different attribute costs 25 again.
-        increase(&state, &session, "2", "7").await.unwrap();
+        increase(&state, &session, "2", "0").await.unwrap();
         let after = state
             .store
             .load_poll_snapshot(session.player_id)
@@ -239,22 +241,14 @@ mod tests {
         assert_eq!(after.character.silver, 20);
 
         // Next strength point costs 35; only 20 silver remains.
-        let denied = increase(&state, &session, "1", "6").await;
+        let denied = increase(&state, &session, "1", "0").await;
         assert!(matches!(denied, Err(GameError::NotEnoughMoney)));
 
-        for (attribute, increase_to) in [
-            ("0", "1"),
-            ("6", "1"),
-            ("1", "0"),
-            ("1", "-1"),
-            ("1", "7"),
-            ("1", "9223372036854775807"),
-        ] {
-            let result =
-                increase(&state, &session, attribute, increase_to).await;
+        for attribute in ["0", "6", "-1"] {
+            let result = increase(&state, &session, attribute, "0").await;
             assert!(
                 matches!(result, Err(GameError::BadRequest)),
-                "expected BadRequest for {attribute}/{increase_to}, got {result:?}"
+                "expected BadRequest for {attribute}, got {result:?}"
             );
         }
 

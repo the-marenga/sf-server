@@ -2048,7 +2048,6 @@ impl Store {
         &self,
         character_id: i64,
         attribute_type: i64,
-        increase_to: i64,
     ) -> Result<(), StoreError> {
         if !(1..=5).contains(&attribute_type) {
             return Err(StoreError::BadRequest);
@@ -2089,9 +2088,6 @@ impl Store {
         let next = attributes[idx]
             .checked_add(1)
             .ok_or(StoreError::BadRequest)?;
-        if increase_to <= 0 || increase_to != next {
-            return Err(StoreError::BadRequest);
-        }
         let cost = sf_data::attribute_cost(bought[idx]);
         if silver < cost {
             return Err(StoreError::NotEnoughMoney);
