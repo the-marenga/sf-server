@@ -233,35 +233,56 @@ impl PollSnapshot {
     }
 }
 
-pub fn item_instance_from_template(
-    template: &sf_data::ItemTemplate,
-    class_db: i64,
+pub fn item_instance_from_generated(
+    generated: &sf_data::GeneratedItem,
 ) -> ItemInstanceData {
-    let main_class = sf_data::shop_class_for(class_db, template.item_type);
     ItemInstanceData {
         id: 0,
         container: String::new(),
         slot: 0,
-        item_type: template.item_type,
+        item_type: generated.item_type,
         gem_type: 0,
         enchantment: 0,
-        model_id: (main_class - 1).max(0) * 1000 + template.base_model_id,
-        effect_value: 0,
-        value1: template.value1,
-        value2: template.value2,
-        atr_typ1: template.atr_typ1,
-        atr_val1: template.atr_val1,
-        atr_typ2: template.atr_typ2,
-        atr_val2: template.atr_val2,
-        atr_typ3: template.atr_typ3,
-        atr_val3: template.atr_val3,
-        silver: template.silver,
-        mushrooms: template.mushrooms,
+        model_id: generated.model_id,
+        effect_value: generated.effect_value,
+        value1: generated.value1,
+        value2: generated.value2,
+        atr_typ1: generated.atr_typ1,
+        atr_val1: generated.atr_val1,
+        atr_typ2: generated.atr_typ2,
+        atr_val2: generated.atr_val2,
+        atr_typ3: generated.atr_typ3,
+        atr_val3: generated.atr_val3,
+        silver: generated.silver,
+        mushrooms: generated.mushrooms,
         upgrade_count: 0,
-        gem_power: 0,
-        quality: 1,
+        gem_power: generated.gem_power,
+        quality: generated.quality,
         is_washed: 0,
     }
+}
+
+/// Shared conversion path for every item instance created from the static
+/// catalog (shops, quest previews, quest rewards, rewards/dungeons).
+pub fn item_instance_from_template(
+    template: &sf_data::ItemTemplate,
+    class_db: i64,
+) -> ItemInstanceData {
+    let generated = sf_data::generate_item(template, class_db);
+    item_instance_from_generated(&generated)
+}
+
+/// Same shared conversion path, using an explicit effective item level and
+/// RNG seed so shop offers get per-roll stat bands and quality variance.
+pub fn item_instance_from_template_at_level(
+    template: &sf_data::ItemTemplate,
+    class_db: i64,
+    level: i64,
+    seed: u64,
+) -> ItemInstanceData {
+    let generated =
+        sf_data::generate_item_with_seed(template, class_db, level, seed);
+    item_instance_from_generated(&generated)
 }
 
 pub fn from_sf_string(val: &str) -> String {
@@ -352,9 +373,38 @@ mod tests {
         assert_eq!(warrior.item_type, 1);
         assert_eq!(warrior.model_id, 1);
         assert_eq!(warrior.quality, 1);
-        assert_eq!(warrior.silver, template.silver);
+        assert!(warrior.silver > 0);
 
         let mage = item_instance_from_template(template, 2);
         assert_eq!(mage.model_id, 1001);
+    }
+
+    #[test]
+    fn item_instance_from_generated_preserves_quality_and_metadata() {
+        let epic = sf_data::ITEM_TEMPLATES
+            .iter()
+            .find(|t| {
+                t.item_type == 1 && t.rarity() == sf_data::ItemRarity::Epic
+            })
+            .unwrap();
+        let generated = sf_data::generate_item(epic, 12);
+        let instance = item_instance_from_generated(&generated);
+        assert_eq!(instance.model_id, generated.model_id);
+        assert_eq!(instance.quality, generated.quality);
+        assert_eq!(instance.value1, generated.value1);
+        assert_eq!(instance.silver, generated.silver);
+        assert_eq!(instance.atr_typ1, generated.atr_typ1);
+
+        let potion = sf_data::ITEM_TEMPLATES
+            .iter()
+            .find(|t| {
+                t.item_type == sf_data::ITEM_TYPE_POTION && t.base_model_id == 6
+            })
+            .unwrap();
+        let potion_instance = item_instance_from_template(potion, 2);
+        assert_eq!(potion_instance.model_id, 6);
+        assert_eq!(potion_instance.atr_typ1, 11);
+        assert_eq!(potion_instance.atr_typ2, 1);
+        assert_eq!(potion_instance.atr_val2, 15);
     }
 }

@@ -12,11 +12,12 @@ The workspace separates four concerns:
 
 2. **Static data** (`sf-data`)
    - Pure catalog values: XP lookup table, portrait parser, class/race/gender validation, name validation, mount effectiveness, starting constants.
+   - Item catalog (`items.rs`): level-tiered templates for every equipment slot and class variant across common/epic/legendary model bands, plus potions, gems, runes, enchantments, and item-set metadata. Shared helpers filter by level/class, resolve class-prefixed model ids, and generate concrete items.
    - No DB or HTTP dependencies.
 
 3. **Domain** (`sf-domain`)
    - Typed `Session`, `PollSnapshot` read model, `GameError` protocol messages.
-   - Pure helpers (`mount_cost`, `apply_experience`, SF string escaping).
+   - Pure helpers (`mount_cost`, `apply_experience`, SF string escaping, and catalog-to-instance conversion used by shops, quest previews, and rewards).
    - Session command allowlist.
 
 4. **Persistence and server** (`sf-store`, `sf-server`)

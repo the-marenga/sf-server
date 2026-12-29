@@ -423,33 +423,39 @@ fn generate_shop_offers(
     class_db: i64,
     level: i64,
 ) -> Vec<ItemInstanceData> {
-    let templates = sf_data::item_templates_for_level(level);
+    let templates = sf_data::item_templates_for_class_tier_rarity(
+        class_db,
+        level,
+        sf_data::ItemRarity::Common,
+    );
     let weapon_shop = container == "shop_weapon";
-    let filtered: Vec<&sf_data::ItemTemplate> = templates
-        .iter()
-        .copied()
-        .filter(|t| {
-            if weapon_shop {
+    let mut rng = rand::rng();
+    let effective_level = level.max(4);
+
+    let pools: Vec<&sf_data::ItemTemplate> = if weapon_shop {
+        templates
+            .iter()
+            .copied()
+            .filter(|t| {
                 (1..=7).contains(&t.item_type)
                     && (!sf_data::item_is_shield(t.item_type)
                         || sf_data::class_can_wear_shield(class_db))
-            } else {
-                t.item_type >= 8
-            }
-        })
-        .collect();
-    let pool = if filtered.is_empty() {
-        templates
+            })
+            .collect()
     } else {
-        filtered
+        Vec::new()
     };
-    let mut order: Vec<&sf_data::ItemTemplate> = pool.to_vec();
-    let mut rng = rand::rng();
-    for i in (1..order.len()).rev() {
-        let j = rng.random_range(0..=i);
-        order.swap(i, j);
-    }
+
+    let mut offers: Vec<ItemInstanceData> = Vec::with_capacity(6);
     if weapon_shop {
+        let mut order: Vec<&sf_data::ItemTemplate> = pools;
+        if order.is_empty() {
+            order = templates.to_vec();
+        }
+        for i in (1..order.len()).rev() {
+            let j = rng.random_range(0..=i);
+            order.swap(i, j);
+        }
         if let Some(pos) = order.iter().position(|t| t.item_type == 1) {
             order.swap(0, pos);
         }
@@ -457,17 +463,81 @@ fn generate_shop_offers(
             let target = 1.min(order.len().saturating_sub(1));
             order.swap(target, pos);
         }
-    }
-    let mut offers = Vec::with_capacity(6);
-    for slot in 0..6usize {
-        let template = order
-            .get(slot % order.len().max(1))
+        for slot in 0..6usize {
+            let template = order
+                .get(slot % order.len().max(1))
+                .copied()
+                .or_else(|| sf_data::ITEM_TEMPLATES.first())
+                .expect("item catalog is not empty");
+            let seed = next_item_seed(&mut rng);
+            offers.push(sf_domain::item_instance_from_template_at_level(
+                template, class_db, effective_level, seed,
+            ));
+        }
+    } else {
+        let accessories: Vec<&sf_data::ItemTemplate> = templates
+            .iter()
             .copied()
-            .or_else(|| sf_data::ITEM_TEMPLATES.first())
-            .expect("item catalog is not empty");
-        offers.push(sf_domain::item_instance_from_template(template, class_db));
+            .filter(|t| matches!(t.item_type, 8..=10))
+            .collect();
+        let potions: Vec<&sf_data::ItemTemplate> = templates
+            .iter()
+            .copied()
+            .filter(|t| t.item_type == 12)
+            .collect();
+        for _ in 0..6 {
+            let choose_potion = !potions.is_empty()
+                && (accessories.is_empty() || rng.random_range(0..6) == 0);
+            let pool = if choose_potion {
+                &potions
+            } else if !accessories.is_empty() {
+                &accessories
+            } else {
+                &potions
+            };
+            let template = if pool.is_empty() {
+                sf_data::ITEM_TEMPLATES
+                    .first()
+                    .expect("item catalog is not empty")
+            } else {
+                pool[rng.random_range(0..pool.len())]
+            };
+            let seed = next_item_seed(&mut rng);
+            offers.push(sf_domain::item_instance_from_template_at_level(
+                template, class_db, effective_level, seed,
+            ));
+        }
+    }
+
+    for offer in &mut offers {
+        let roll = rng.random_range(0..sf_data::RARITY_ROLL_RANGE);
+        let rarity = sf_data::item_rarity_for_roll(roll);
+        if rarity == sf_data::ItemRarity::Common {
+            continue;
+        }
+        let candidates: Vec<&sf_data::ItemTemplate> =
+            sf_data::item_templates_for_class_tier_rarity(
+                class_db, level, rarity,
+            )
+            .into_iter()
+            .filter(|t| t.item_type == offer.item_type)
+            .collect();
+        if let Some(template) = candidates
+            .get(rng.random_range(0..candidates.len().max(1)))
+            .copied()
+        {
+            let seed = next_item_seed(&mut rng);
+            *offer = sf_domain::item_instance_from_template_at_level(
+                template, class_db, effective_level, seed,
+            );
+        }
     }
     offers
+}
+
+fn next_item_seed<R: rand::Rng>(rng: &mut R) -> u64 {
+    u64::from(rng.random_range(0..=u32::MAX)) << 32
+        | u64::from(rng.random_range(0..=u32::MAX))
 }
 
 struct InsertCharacter<'a> {
@@ -496,7 +566,7 @@ struct QuestOffer {
     item: Option<i64>,
 }
 
-fn roll_quest_offer(level: i64) -> QuestOffer {
+fn roll_quest_offer(level: i64, class_db: i64) -> QuestOffer {
     let mut rng = rand::rng();
     let monster = sf_data::QUEST_MONSTERS
         [rng.random_range(0..sf_data::QUEST_MONSTERS.len())];
@@ -504,7 +574,18 @@ fn roll_quest_offer(level: i64) -> QuestOffer {
         [rng.random_range(0..sf_data::QUEST_LOCATIONS.len())];
     let base_len = sf_data::QUEST_LENGTHS
         [rng.random_range(0..sf_data::QUEST_LENGTHS.len())];
-    let templates = sf_data::item_templates_for_level(level);
+    let rarity = sf_data::item_rarity_for_roll(
+        rng.random_range(0..sf_data::RARITY_ROLL_RANGE),
+    );
+    let mut templates =
+        sf_data::item_templates_for_class_tier_rarity(class_db, level, rarity);
+    if templates.is_empty() {
+        templates = sf_data::item_templates_for_class_tier_rarity(
+            class_db,
+            level,
+            sf_data::ItemRarity::Common,
+        );
+    }
     let item = templates
         .get(rng.random_range(0..templates.len().max(1)))
         .map(|t| t.id);
@@ -724,7 +805,7 @@ impl Store {
 
         let mut quest_ids = [0i64; 3];
         for (idx, slot) in (1..=3).enumerate() {
-            let offer = roll_quest_offer(input.level);
+            let offer = roll_quest_offer(input.level, input.class);
             quest_ids[idx] = sqlx::query_scalar::<_, i64>(
                 "INSERT INTO quests
                  (character_id, slot, flavor1, flavor2, monster, location, length, xp, silver, mushrooms, item)
@@ -1048,6 +1129,22 @@ impl Store {
             if source.silver > silver || source.mushrooms > mushrooms {
                 return Err(StoreError::Game(GameError::NotEnoughMoney));
             }
+            let free_bag_slot = if dest.is_some() {
+                let used: Vec<i64> = sqlx::query_scalar(
+                    "SELECT slot FROM character_items
+                     WHERE character_id = ? AND container = 'bag'",
+                )
+                .bind(character_id)
+                .fetch_all(&mut *tx)
+                .await?;
+                Some(
+                    (0..sf_data::BAG_SLOTS)
+                        .find(|slot| !used.contains(slot))
+                        .ok_or(StoreError::Game(GameError::InventoryFull))?,
+                )
+            } else {
+                None
+            };
             sqlx::query(
                 "UPDATE characters SET silver = ?, mushrooms = ? WHERE id = ?",
             )
@@ -1061,31 +1158,27 @@ impl Store {
             if let Some(dest_item) = dest {
                 delete_item_tx(&mut tx, character_id, to_container, to_slot)
                     .await?;
+                let bag_slot = free_bag_slot
+                    .ok_or(StoreError::Game(GameError::Internal))?;
                 insert_item_tx(
-                    &mut tx, character_id, to_container, to_slot, &source,
-                )
-                .await?;
-                insert_item_tx(
-                    &mut tx, character_id, from_container, from_slot,
-                    &dest_item,
-                )
-                .await?;
-            } else {
-                insert_item_tx(
-                    &mut tx, character_id, to_container, to_slot, &source,
-                )
-                .await?;
-                let offers =
-                    generate_shop_offers(from_container, class_db, level);
-                let replacement = offers
-                    .get(from_slot as usize)
-                    .ok_or(StoreError::Game(GameError::BadRequest))?;
-                insert_item_tx(
-                    &mut tx, character_id, from_container, from_slot,
-                    replacement,
+                    &mut tx, character_id, "bag", bag_slot, &dest_item,
                 )
                 .await?;
             }
+            insert_item_tx(
+                &mut tx, character_id, to_container, to_slot, &source,
+            )
+            .await?;
+            // Buying an item only re-rolls the purchased shop slot; player
+            // inventory items never become shop offers.
+            let offers = generate_shop_offers(from_container, class_db, level);
+            let replacement = offers
+                .get(from_slot as usize)
+                .ok_or(StoreError::Game(GameError::BadRequest))?;
+            insert_item_tx(
+                &mut tx, character_id, from_container, from_slot, replacement,
+            )
+            .await?;
         } else if dest_is_shop {
             if !is_player_owned_container(from_container) {
                 return Err(StoreError::Game(GameError::BadRequest));
@@ -2620,7 +2713,7 @@ impl Store {
             }
         }
         for slot in 1..=3 {
-            let offer = roll_quest_offer(new_level);
+            let offer = roll_quest_offer(new_level, class);
             sqlx::query(
                 "UPDATE quests SET flavor1 = 1, flavor2 = 1, monster = ?, location = ?,
                  length = ?, xp = ?, silver = ?, mushrooms = ?, item = ?
