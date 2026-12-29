@@ -1,3 +1,4 @@
+pub mod arena;
 pub mod character;
 pub mod expeditions;
 pub mod header;
@@ -12,6 +13,7 @@ use std::sync::Mutex;
 use sf_domain::{PollSnapshot, Session};
 use sf_protocol::wire::Response;
 
+use self::arena::ArenaSection;
 use self::character::{CharacterSaveSection, CharacterStatusSection};
 use self::expeditions::ExpeditionsSection;
 use self::resources::{PotionsSection, ResourcesSection, UserSettingsSection};
@@ -41,6 +43,7 @@ pub fn compose_full(
     resp.push(&items::EquipmentSection::from_snapshot(snapshot));
     resp.push(&items::BackpackSection::from_snapshot(snapshot));
     resp.push(&items::QuestItemsSection::from_snapshot(snapshot));
+    resp.push(&ArenaSection::from_snapshot(snapshot));
     resp.push(&ResourcesSection::from_snapshot(snapshot));
     resp.push(&PotionsSection::from_snapshot(snapshot));
     resp.push(&UserSettingsSection::from_snapshot(snapshot));

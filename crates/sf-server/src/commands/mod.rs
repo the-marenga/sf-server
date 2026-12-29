@@ -1,7 +1,9 @@
 pub mod account;
+pub mod arena;
 pub mod character;
 pub mod expeditions;
 pub mod hall_of_fame;
+pub mod social;
 pub mod system;
 pub mod tavern;
 
@@ -111,6 +113,9 @@ enum Command {
     PlayerMountBuy,
     PlayerAdventureStart,
     PlayerAdventureFinished,
+    PlayerArenaEnemy,
+    PlayerArenaFight,
+    PlayerLookAt,
     ExpeditionStart,
     PlayerGetHallOfFame,
     GroupGetHallOfFame,
@@ -137,6 +142,9 @@ impl Command {
             "PlayerMountBuy" => Self::PlayerMountBuy,
             "PlayerAdventureStart" => Self::PlayerAdventureStart,
             "PlayerAdventureFinished" => Self::PlayerAdventureFinished,
+            "PlayerArenaEnemy" => Self::PlayerArenaEnemy,
+            "PlayerArenaFight" => Self::PlayerArenaFight,
+            "PlayerLookAt" => Self::PlayerLookAt,
             "ExpeditionStart" => Self::ExpeditionStart,
             "PlayerGetHallOfFame" => Self::PlayerGetHallOfFame,
             "GroupGetHallOfFame" => Self::GroupGetHallOfFame,
@@ -198,6 +206,15 @@ pub async fn dispatch(
         }
         Command::PlayerAdventureFinished => {
             tavern::player_finish_quest(state, &session).await?
+        }
+        Command::PlayerArenaEnemy => {
+            arena::player_arena_enemy(state, &session).await?
+        }
+        Command::PlayerArenaFight => {
+            arena::player_arena_fight(state, &session, &args).await?
+        }
+        Command::PlayerLookAt => {
+            social::player_look_at(state, &session, &args).await?
         }
         Command::ExpeditionStart => {
             expeditions::player_start_expedition(state, &session, &args).await?

@@ -65,6 +65,16 @@ async fn create_login_snapshot_and_quest_flow() {
         .unwrap();
     assert_eq!(found.session_id, session.session_id);
 
+    let arena1 = store
+        .refresh_arena(login.id, world_id, 1_800_000_000)
+        .await
+        .unwrap();
+    let arena2 = store
+        .refresh_arena(login.id, world_id, 1_800_000_100)
+        .await
+        .unwrap();
+    assert_eq!(arena1.enemy_ids, arena2.enemy_ids);
+
     let snapshot = store.load_poll_snapshot(login.id).await.unwrap();
     assert_eq!(snapshot.character.name, "Hero");
     assert_eq!(snapshot.character.level, 1);

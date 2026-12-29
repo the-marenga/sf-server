@@ -130,6 +130,19 @@ impl EquipmentSection {
     }
 }
 
+impl EquipmentSection {
+    /// The `PlayerLookAt` response encodes the same ten 19-field item
+    /// records without the trailing empty slot marker used by the own
+    /// equipment section.
+    pub fn value_without_trailing(&self) -> String {
+        let mut out = ValueWriter::new();
+        for slot in &self.slots {
+            slot.write(&mut out);
+        }
+        out.finish()
+    }
+}
+
 impl ResponseSection for EquipmentSection {
     fn key(&self) -> Cow<'static, str> {
         Cow::Borrowed("ownplayersaveequipment")

@@ -1,3 +1,5 @@
+pub mod combat;
+
 use sf_data::xp_for_next_level;
 use thiserror::Error;
 
@@ -192,8 +194,16 @@ pub struct SettingsData {
 }
 
 #[derive(Debug, Clone, Default)]
+pub struct ArenaData {
+    pub next_free_fight: i64,
+    pub fights_for_xp: i64,
+    pub enemy_ids: [i64; 3],
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct PollSnapshot {
     pub character: CharacterData,
+    pub arena: ArenaData,
     pub portrait: PortraitData,
     pub activity: ActivityData,
     pub tavern: TavernData,
