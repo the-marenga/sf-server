@@ -379,78 +379,14 @@ mod tests {
     #[tokio::test]
     async fn arena_fight_flow_end_to_end() {
         use crate::commands::dispatch;
-        use crate::config::Config;
-        use sf_protocol::constants::{
-            DEFAULT_CRYPTO_ID, DEFAULT_CRYPTO_KEY, DEFAULT_SESSION_ID,
-        };
-        use sf_protocol::crypto::{HASH_CONST, sha1_hash};
+        use crate::test_support::{create_account, login_account, test_config};
         use sf_protocol::wire::split_sections;
 
         let dir = tempfile::tempdir().unwrap();
-        let state = AppState::new(Config {
-            database: dir.path().join("test.db"),
-            redirect_http: false,
-            ..Config::default()
-        })
-        .await
-        .unwrap();
-        let unauth = Session {
-            player_id: -1,
-            world_id: state.world_id,
-            session_id: DEFAULT_SESSION_ID.to_string(),
-            crypto_id: DEFAULT_CRYPTO_ID.to_string(),
-            crypto_key: DEFAULT_CRYPTO_KEY.to_string(),
-            login_count: 1,
-        };
-        dispatch(
-            &state,
-            unauth.clone(),
-            "AccountCreate",
-            CommandArguments(vec![
-                "ArenaHero", "secret", "arena@example.com", "1", "2", "13",
-                "4,303,301,4,301,6,3,3,3", "0", "", "en", "",
-            ]),
-        )
-        .await
-        .unwrap();
-
-        dispatch(
-            &state,
-            unauth.clone(),
-            "AccountCreate",
-            CommandArguments(vec![
-                "ArenaRival", "secret2", "rival@example.com", "1", "2", "1",
-                "4,303,301,4,301,6,3,3,3", "0", "", "en", "",
-            ]),
-        )
-        .await
-        .unwrap();
-
-        let pw_hash = sha1_hash(&format!("secret{HASH_CONST}"));
-        let full_hash = sha1_hash(&format!("{pw_hash}1"));
-        let login = dispatch(
-            &state,
-            unauth,
-            "AccountLogin",
-            CommandArguments(vec![
-                "ArenaHero", &full_hash, "1", "unity3d_webplayer", "",
-                "327000000000", "", "", "0", "2",
-            ]),
-        )
-        .await
-        .unwrap();
-        let crypto_id = split_sections(&login)
-            .into_iter()
-            .find_map(|(key, value)| {
-                (key == "cryptoid").then(|| value.to_string())
-            })
-            .unwrap();
-        let session = state
-            .store
-            .session_by_crypto_id(state.world_id, &crypto_id)
-            .await
-            .unwrap()
-            .unwrap();
+        let state = AppState::new(test_config(dir.path())).await.unwrap();
+        create_account(&state, "ArenaHero", "secret", "13").await;
+        create_account(&state, "ArenaRival", "secret2", "1").await;
+        let session = login_account(&state, "ArenaHero", "secret").await;
 
         let arena_response = dispatch(
             &state,

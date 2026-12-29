@@ -13,6 +13,8 @@ mod config;
 mod poll;
 mod request;
 mod state;
+#[cfg(test)]
+mod test_support;
 mod util;
 mod webclient;
 
