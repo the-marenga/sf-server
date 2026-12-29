@@ -121,6 +121,7 @@ enum Command {
     PlayerAttributeIncrease,
     PlayerAdventureStart,
     PlayerAdventureFinished,
+    PlayerAdventureStop,
     PlayerWorkStart,
     PlayerWorkStop,
     PlayerWorkFinished,
@@ -158,6 +159,7 @@ impl Command {
             "PlayerAttributIncrease" => Self::PlayerAttributeIncrease,
             "PlayerAdventureStart" => Self::PlayerAdventureStart,
             "PlayerAdventureFinished" => Self::PlayerAdventureFinished,
+            "PlayerAdventureStop" => Self::PlayerAdventureStop,
             "PlayerWorkStart" => Self::PlayerWorkStart,
             "PlayerWorkStop" => Self::PlayerWorkStop,
             "PlayerWorkFinished" => Self::PlayerWorkFinished,
@@ -231,7 +233,10 @@ pub async fn dispatch(
             tavern::player_start_quest(state, &session, &args).await?
         }
         Command::PlayerAdventureFinished => {
-            tavern::player_finish_quest(state, &session).await?
+            tavern::player_finish_quest(state, &session, &args).await?
+        }
+        Command::PlayerAdventureStop => {
+            tavern::player_stop_quest(state, &session).await?
         }
         Command::PlayerWorkStart => {
             tavern::player_start_work(state, &session, &args).await?
@@ -279,6 +284,13 @@ pub async fn dispatch(
     };
 
     let active_session = output.new_session.as_ref().unwrap_or(&session);
+    if output.poll != PollMode::None {
+        state
+            .store
+            .refresh_tavern_daily(active_session.player_id, now_unix())
+            .await
+            .map_err(map_store_error)?;
+    }
     match output.poll {
         PollMode::None => {}
         PollMode::Full => {

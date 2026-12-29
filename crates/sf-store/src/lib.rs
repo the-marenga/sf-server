@@ -56,6 +56,13 @@ pub struct LoginRecord {
     pub crypto_key: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuestSkip {
+    None,
+    Mushroom,
+    Quicksand,
+}
+
 #[derive(Debug, Clone)]
 pub struct FinishQuestResult {
     pub silver: i64,
@@ -67,6 +74,7 @@ pub struct FinishQuestResult {
     pub level: i64,
     pub experience: i64,
     pub item_template_id: Option<i64>,
+    pub item_lost: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -536,6 +544,30 @@ fn now_unix() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0)
+}
+
+async fn refresh_tavern_daily_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    character_id: i64,
+    now: i64,
+) -> Result<(), StoreError> {
+    let today: String =
+        sqlx::query_scalar("SELECT date(?, 'unixepoch', 'localtime')")
+            .bind(now)
+            .fetch_one(&mut **tx)
+            .await?;
+    sqlx::query(
+        "UPDATE taverns
+         SET tfa = ?, beer_drunk = 0, day = ?
+         WHERE character_id = ? AND day <> ?",
+    )
+    .bind(sf_data::STARTING_TFA)
+    .bind(&today)
+    .bind(character_id)
+    .bind(&today)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 fn random_string(len: usize) -> String {
@@ -2301,10 +2333,27 @@ impl Store {
         quest: i64,
         now: i64,
     ) -> Result<(), StoreError> {
+        self.start_quest_with_overwrite(character_id, quest, false, now)
+            .await
+    }
+
+    pub async fn start_quest_with_overwrite(
+        &self,
+        character_id: i64,
+        quest: i64,
+        overwrite_inv: bool,
+        now: i64,
+    ) -> Result<(), StoreError> {
+        if !(1..=3).contains(&quest) {
+            return Err(StoreError::Game(GameError::BadRequest));
+        }
         let mut tx = self.pool.begin().await?;
+        refresh_tavern_daily_tx(&mut tx, character_id, now).await?;
         let row = sqlx::query(
             "SELECT c.mount, c.mount_end, a.typ, t.tfa,
-                    q1.length AS ql1, q2.length AS ql2, q3.length AS ql3
+                    q1.length AS ql1, q1.item AS qi1,
+                    q2.length AS ql2, q2.item AS qi2,
+                    q3.length AS ql3, q3.item AS qi3
              FROM characters c
              JOIN activities a ON a.character_id = c.id
              JOIN taverns t ON t.character_id = c.id
@@ -2323,16 +2372,39 @@ impl Store {
         let mount: i64 = row.try_get("mount")?;
         let mount_end: i64 = row.try_get("mount_end")?;
         let factor = sf_data::effective_mount(mount, mount_end, now);
-        let base_len = match quest {
-            1 => row.try_get::<i64, _>("ql1")?,
-            2 => row.try_get::<i64, _>("ql2")?,
-            3 => row.try_get::<i64, _>("ql3")?,
+        let (base_len, quest_item) = match quest {
+            1 => (
+                row.try_get::<i64, _>("ql1")?,
+                row.try_get::<Option<i64>, _>("qi1")?,
+            ),
+            2 => (
+                row.try_get::<i64, _>("ql2")?,
+                row.try_get::<Option<i64>, _>("qi2")?,
+            ),
+            3 => (
+                row.try_get::<i64, _>("ql3")?,
+                row.try_get::<Option<i64>, _>("qi3")?,
+            ),
             _ => return Err(StoreError::Game(GameError::BadRequest)),
         };
-        let length = (base_len as f32 * factor.ceil().max(0.0)) as i64;
+        if !overwrite_inv && quest_item.is_some() {
+            let used: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM character_items
+                 WHERE character_id = ? AND container = 'bag'
+                   AND slot >= 0 AND slot < ?",
+            )
+            .bind(character_id)
+            .bind(sf_data::BAG_SLOTS)
+            .fetch_one(&mut *tx)
+            .await?;
+            if used >= sf_data::BAG_SLOTS {
+                return Err(StoreError::Game(GameError::InventoryFull));
+            }
+        }
+        let length = (base_len as f32 * factor).ceil().max(0.0) as i64;
         let tfa: i64 = row.try_get("tfa")?;
         if tfa < length {
-            return Err(StoreError::Game(GameError::StillBusy));
+            return Err(StoreError::Game(GameError::NotEnoughAdventure));
         }
         sqlx::query(
             "UPDATE activities SET typ = 2, sub_type = ?, started = ?, busy_until = ? WHERE character_id = ?",
@@ -2354,15 +2426,54 @@ impl Store {
         Ok(())
     }
 
+    pub async fn stop_quest(
+        &self,
+        character_id: i64,
+    ) -> Result<(), StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let row =
+            sqlx::query("SELECT typ FROM activities WHERE character_id = ?")
+                .bind(character_id)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or(StoreError::Game(GameError::BadRequest))?;
+        let typ: i64 = row.try_get("typ")?;
+        if typ != 2 {
+            return Err(StoreError::Game(GameError::NotOnQuest));
+        }
+        sqlx::query(
+            "UPDATE activities
+             SET typ = 0, sub_type = 0, started = 0, busy_until = 0
+             WHERE character_id = ?",
+        )
+        .bind(character_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     pub async fn finish_quest(
         &self,
         character_id: i64,
         now: i64,
     ) -> Result<FinishQuestResult, StoreError> {
+        self.finish_quest_with_skip(character_id, QuestSkip::None, now)
+            .await
+    }
+
+    pub async fn finish_quest_with_skip(
+        &self,
+        character_id: i64,
+        skip: QuestSkip,
+        now: i64,
+    ) -> Result<FinishQuestResult, StoreError> {
         let mut tx = self.pool.begin().await?;
+        refresh_tavern_daily_tx(&mut tx, character_id, now).await?;
         let row = sqlx::query(
             "SELECT a.typ, a.sub_type, a.busy_until,
-                    c.level, c.experience, c.class,
+                    c.level, c.experience, c.class, c.mushrooms,
+                    t.quicksand,
                     q1.location AS q1_loc, q1.monster AS q1_mon, q1.xp AS q1_xp,
                     q1.silver AS q1_silver, q1.mushrooms AS q1_mush, q1.item AS q1_item,
                     q2.location AS q2_loc, q2.monster AS q2_mon, q2.xp AS q2_xp,
@@ -2382,11 +2493,52 @@ impl Store {
         .await?;
         let typ: i64 = row.try_get("typ")?;
         if typ != 2 {
-            return Err(StoreError::Game(GameError::StillBusy));
+            return Err(StoreError::Game(GameError::NotOnQuest));
         }
         let busy_until: i64 = row.try_get("busy_until")?;
-        if busy_until > now {
-            return Err(StoreError::Game(GameError::StillBusy));
+        let remaining = (busy_until - now).max(0);
+        match skip {
+            QuestSkip::None => {
+                if remaining > 0 {
+                    return Err(StoreError::Game(
+                        GameError::AdventureStillRunning,
+                    ));
+                }
+            }
+            QuestSkip::Mushroom => {
+                if remaining > 0 {
+                    // One mushroom covers each started 10 minute block of
+                    // remaining quest time.
+                    let cost = (remaining + 599) / 600;
+                    let mushrooms: i64 = row.try_get("mushrooms")?;
+                    if mushrooms < cost {
+                        return Err(StoreError::Game(
+                            GameError::NotEnoughCoins,
+                        ));
+                    }
+                    sqlx::query(
+                        "UPDATE characters SET mushrooms = mushrooms - ? WHERE id = ?",
+                    )
+                    .bind(cost)
+                    .bind(character_id)
+                    .execute(&mut *tx)
+                    .await?;
+                }
+            }
+            QuestSkip::Quicksand => {
+                if remaining > 0 {
+                    let quicksand: i64 = row.try_get("quicksand")?;
+                    if quicksand < 1 {
+                        return Err(StoreError::Game(GameError::BadRequest));
+                    }
+                    sqlx::query(
+                        "UPDATE taverns SET quicksand = quicksand - 1 WHERE character_id = ?",
+                    )
+                    .bind(character_id)
+                    .execute(&mut *tx)
+                    .await?;
+                }
+            }
         }
         let sub_type: i64 = row.try_get("sub_type")?;
         let prefix = match sub_type {
@@ -2442,6 +2594,7 @@ impl Store {
         .bind(character_id)
         .execute(&mut *tx)
         .await?;
+        let mut item_lost = false;
         if let Some(template_id) = item_template_id
             && let Some(template) = sf_data::item_template(template_id)
         {
@@ -2462,6 +2615,8 @@ impl Store {
                     sf_domain::item_instance_from_template(template, class);
                 insert_item_tx(&mut tx, character_id, "bag", slot, &item)
                     .await?;
+            } else {
+                item_lost = true;
             }
         }
         for slot in 1..=3 {
@@ -2495,7 +2650,19 @@ impl Store {
             level: new_level,
             experience: new_xp,
             item_template_id,
+            item_lost,
         })
+    }
+
+    pub async fn refresh_tavern_daily(
+        &self,
+        character_id: i64,
+        now: i64,
+    ) -> Result<(), StoreError> {
+        let mut tx = self.pool.begin().await?;
+        refresh_tavern_daily_tx(&mut tx, character_id, now).await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     pub async fn start_expedition(
@@ -2528,7 +2695,7 @@ impl Store {
         let mount_end: i64 = row.try_get("mount_end")?;
         let factor = sf_data::effective_mount(mount, mount_end, now);
         let alu_sec: i64 = row.try_get("alu_sec")?;
-        let length = (alu_sec as f32 * factor.ceil().max(0.0)) as i64;
+        let length = (alu_sec as f32 * factor).ceil().max(0.0) as i64;
         let tfa: i64 = row.try_get("tfa")?;
         if tfa < length {
             return Err(StoreError::Game(GameError::StillBusy));

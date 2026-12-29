@@ -1,6 +1,7 @@
 use sf_domain::{GameError, PollSnapshot, Session};
 use sf_protocol::command::CommandArguments;
 use sf_protocol::wire::Response;
+use sf_store::QuestSkip;
 
 use super::fight::{FighterBody, push_fighter_body};
 use super::{ArgsExt, HandlerOutput, map_store_error};
@@ -13,13 +14,18 @@ pub async fn player_start_quest(
     args: &CommandArguments<'_>,
 ) -> Result<HandlerOutput, GameError> {
     let quest = args.i(0, "quest")?;
-    let skip_inv = args.i(1, "skip_inv")?;
-    if !(1..=3).contains(&quest) || !(0..=1).contains(&skip_inv) {
+    let overwrite_inv = args.i(1, "overwrite_inv")?;
+    if !(1..=3).contains(&quest) || !(0..=1).contains(&overwrite_inv) {
         return Err(GameError::BadRequest);
     }
     state
         .store
-        .start_quest(session.player_id, quest, now_unix())
+        .start_quest_with_overwrite(
+            session.player_id,
+            quest,
+            overwrite_inv == 1,
+            now_unix(),
+        )
         .await
         .map_err(map_store_error)?;
     Ok(HandlerOutput::poll_full(Response::new()))
@@ -111,10 +117,17 @@ pub async fn player_finish_work(
 pub async fn player_finish_quest(
     state: &AppState,
     session: &Session,
+    args: &CommandArguments<'_>,
 ) -> Result<HandlerOutput, GameError> {
+    let skip = match args.0.first().copied() {
+        None | Some("") | Some("0") => QuestSkip::None,
+        Some("1") => QuestSkip::Mushroom,
+        Some("2") => QuestSkip::Quicksand,
+        Some(_) => return Err(GameError::BadRequest),
+    };
     let result = state
         .store
-        .finish_quest(session.player_id, now_unix())
+        .finish_quest_with_skip(session.player_id, skip, now_unix())
         .await
         .map_err(map_store_error)?;
     let snapshot = state
@@ -124,6 +137,18 @@ pub async fn player_finish_quest(
         .map_err(map_store_error)?;
     let response = build_fight_response(&snapshot, &result, session);
     Ok(HandlerOutput::poll_full(response))
+}
+
+pub async fn player_stop_quest(
+    state: &AppState,
+    session: &Session,
+) -> Result<HandlerOutput, GameError> {
+    state
+        .store
+        .stop_quest(session.player_id)
+        .await
+        .map_err(map_store_error)?;
+    Ok(HandlerOutput::poll_delta())
 }
 
 fn build_fight_response(
@@ -519,5 +544,181 @@ mod tests {
             snap.character.mushrooms,
             before_invalid.character.mushrooms
         );
+    }
+
+    #[tokio::test]
+    async fn quest_lifecycle_commands() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(test_config(dir.path())).await.unwrap();
+        let session = create_and_login(&state, "QuestHero").await;
+
+        let started = dispatch(
+            &state,
+            session.clone(),
+            "PlayerAdventureStart",
+            CommandArguments(vec!["1", "0"]),
+        )
+        .await
+        .unwrap();
+        assert!(started.contains("adventure:"));
+        assert!(started.contains("characterstatus:"));
+        let running = state
+            .store
+            .load_poll_snapshot(session.player_id)
+            .await
+            .unwrap();
+        assert_eq!(running.activity.typ, 2);
+        assert_eq!(running.activity.sub_type, 1);
+
+        assert!(matches!(
+            dispatch(
+                &state,
+                session.clone(),
+                "PlayerAdventureStart",
+                CommandArguments(vec!["2", "0"]),
+            )
+            .await,
+            Err(GameError::StillBusy)
+        ));
+
+        // Malformed skip values are rejected without changing the quest.
+        assert!(matches!(
+            dispatch(
+                &state,
+                session.clone(),
+                "PlayerAdventureFinished",
+                CommandArguments(vec!["9"]),
+            )
+            .await,
+            Err(GameError::BadRequest)
+        ));
+        assert_eq!(
+            state
+                .store
+                .load_poll_snapshot(session.player_id)
+                .await
+                .unwrap()
+                .activity
+                .typ,
+            2
+        );
+
+        // Early finish without a skip is rejected.
+        assert!(matches!(
+            dispatch(
+                &state,
+                session.clone(),
+                "PlayerAdventureFinished",
+                CommandArguments(vec!["0"]),
+            )
+            .await,
+            Err(GameError::AdventureStillRunning)
+        ));
+        assert!(matches!(
+            dispatch(
+                &state,
+                session.clone(),
+                "PlayerAdventureFinished",
+                CommandArguments(vec![]),
+            )
+            .await,
+            Err(GameError::AdventureStillRunning)
+        ));
+
+        // Mushroom skip finishes the quest and returns a fight response.
+        let skipped = dispatch(
+            &state,
+            session.clone(),
+            "PlayerAdventureFinished",
+            CommandArguments(vec!["1"]),
+        )
+        .await
+        .unwrap();
+        assert!(skipped.contains("fightresult.battlereward:"));
+        assert!(skipped.contains("winnerid:"));
+        assert!(skipped.contains("characterstatus:"));
+        let after_skip = state
+            .store
+            .load_poll_snapshot(session.player_id)
+            .await
+            .unwrap();
+        assert_eq!(after_skip.activity.typ, 0);
+        assert!(after_skip.character.silver > running.character.silver);
+
+        // Starting then cancelling keeps thirst and money unchanged.
+        dispatch(
+            &state,
+            session.clone(),
+            "PlayerAdventureStart",
+            CommandArguments(vec!["2", "0"]),
+        )
+        .await
+        .unwrap();
+        let before_stop = state
+            .store
+            .load_poll_snapshot(session.player_id)
+            .await
+            .unwrap();
+        let stopped = dispatch(
+            &state,
+            session.clone(),
+            "PlayerAdventureStop",
+            CommandArguments(vec![]),
+        )
+        .await
+        .unwrap();
+        assert!(stopped.contains("characterstatus:"));
+        let after_stop = state
+            .store
+            .load_poll_snapshot(session.player_id)
+            .await
+            .unwrap();
+        assert_eq!(after_stop.activity.typ, 0);
+        assert_eq!(after_stop.tavern.tfa, before_stop.tavern.tfa);
+        assert_eq!(after_stop.character.silver, before_stop.character.silver);
+        assert!(matches!(
+            dispatch(
+                &state,
+                session.clone(),
+                "PlayerAdventureStop",
+                CommandArguments(vec![]),
+            )
+            .await,
+            Err(GameError::NotOnQuest)
+        ));
+
+        // Quicksand skip consumes one hourglass.
+        dispatch(
+            &state,
+            session.clone(),
+            "PlayerAdventureStart",
+            CommandArguments(vec!["3", "0"]),
+        )
+        .await
+        .unwrap();
+        let before_glass = state
+            .store
+            .load_poll_snapshot(session.player_id)
+            .await
+            .unwrap();
+        dispatch(
+            &state,
+            session.clone(),
+            "PlayerAdventureFinished",
+            CommandArguments(vec!["2"]),
+        )
+        .await
+        .unwrap();
+        let after_glass = state
+            .store
+            .load_poll_snapshot(session.player_id)
+            .await
+            .unwrap();
+        assert_eq!(after_glass.activity.typ, 0);
+        assert_eq!(
+            after_glass.tavern.quicksand,
+            before_glass.tavern.quicksand - 1
+        );
+        assert!(after_glass.character.silver > before_glass.character.silver);
     }
 }

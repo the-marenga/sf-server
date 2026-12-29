@@ -29,6 +29,14 @@ pub enum GameError {
     StillBusy,
     #[error("you are not working")]
     NotWorking,
+    #[error("adventure still running")]
+    AdventureStillRunning,
+    #[error("you are not on an adventure")]
+    NotOnQuest,
+    #[error("need more adventurelust")]
+    NotEnoughAdventure,
+    #[error("your backpack is full")]
+    InventoryFull,
     #[error("internal server error")]
     Internal,
 }
@@ -311,7 +319,7 @@ pub fn mount_cost(mount: i64) -> Result<(i64, i64), GameError> {
         0 => (0, 0),
         1 => (100, 0),
         2 => (500, 0),
-        3 => (0, 1),
+        3 => (1000, 1),
         4 => (0, 25),
         _ => return Err(GameError::BadRequest),
     })
