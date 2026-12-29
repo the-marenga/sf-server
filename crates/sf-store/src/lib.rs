@@ -2014,8 +2014,8 @@ impl Store {
         mount: i64,
         now: i64,
     ) -> Result<(), StoreError> {
-        let (silver_cost, mushroom_cost) =
-            sf_domain::mount_cost(mount).map_err(|_| StoreError::NotFound)?;
+        let (silver_cost, mushroom_cost) = sf_domain::mount_cost(mount)
+            .map_err(|_| StoreError::Game(GameError::BadRequest))?;
         let mut tx = self.pool.begin().await?;
         let row = sqlx::query(
             "SELECT silver, mushrooms, mount, mount_end FROM characters WHERE id = ?",
@@ -2359,7 +2359,7 @@ impl Store {
             1 => row.try_get::<i64, _>("ql1")?,
             2 => row.try_get::<i64, _>("ql2")?,
             3 => row.try_get::<i64, _>("ql3")?,
-            _ => return Err(StoreError::NotFound),
+            _ => return Err(StoreError::Game(GameError::BadRequest)),
         };
         let length = (base_len as f32 * factor.ceil().max(0.0)) as i64;
         let tfa: i64 = row.try_get("tfa")?;
@@ -2425,7 +2425,7 @@ impl Store {
             1 => "q1",
             2 => "q2",
             3 => "q3",
-            _ => return Err(StoreError::NotFound),
+            _ => return Err(StoreError::Game(GameError::BadRequest)),
         };
         let location: i64 = {
             let col = format!("{prefix}_loc");

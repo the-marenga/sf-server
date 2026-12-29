@@ -29,8 +29,6 @@ pub enum GameError {
     StillBusy,
     #[error("you are not working")]
     NotWorking,
-    #[error("cannot do this right now2")]
-    NotRightNow2,
     #[error("internal server error")]
     Internal,
 }
