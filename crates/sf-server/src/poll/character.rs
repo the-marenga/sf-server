@@ -44,6 +44,21 @@ impl CharacterSaveSection {
     pub fn from_snapshot(snap: &PollSnapshot) -> Self {
         let c = &snap.character;
         let p = &snap.portrait;
+        let mut armor = 0;
+        let mut min_damage = 0;
+        let mut max_damage = 0;
+        for item in &snap.items {
+            if item.container != "equipment" {
+                continue;
+            }
+            if (3..=10).contains(&item.item_type) {
+                armor += item.value1.max(0);
+            }
+            if item.slot == 8 && item.item_type == 1 {
+                min_damage = item.value1.max(0);
+                max_damage = item.value2.max(0);
+            }
+        }
         Self {
             unknown_0: c.created_at,
             player_id: c.id,
@@ -68,9 +83,9 @@ impl CharacterSaveSection {
             class: c.class,
             mount: c.mount,
             unknown_22: 0,
-            armor: 0,
-            min_damage: 0,
-            max_damage: 0,
+            armor,
+            min_damage,
+            max_damage,
             portal_damage_bonus: 0,
             unknown_27: 0,
             hp_bonus: 0,

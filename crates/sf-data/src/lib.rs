@@ -181,7 +181,7 @@ pub const ITEM_TEMPLATES: &[ItemTemplate] = &[
     ItemTemplate {
         id: 1,
         item_type: 1, // weapon
-        base_model_id: 11,
+        base_model_id: 1,
         value1: 5, // min damage
         value2: 8, // max damage
         silver: 50,
@@ -197,7 +197,7 @@ pub const ITEM_TEMPLATES: &[ItemTemplate] = &[
     ItemTemplate {
         id: 2,
         item_type: 2, // shield
-        base_model_id: 21,
+        base_model_id: 8,
         value1: 5, // block chance
         value2: 0,
         silver: 40,
@@ -213,7 +213,7 @@ pub const ITEM_TEMPLATES: &[ItemTemplate] = &[
     ItemTemplate {
         id: 3,
         item_type: 3, // breastplate
-        base_model_id: 31,
+        base_model_id: 2,
         value1: 5, // armor
         value2: 0,
         silver: 45,
@@ -229,7 +229,7 @@ pub const ITEM_TEMPLATES: &[ItemTemplate] = &[
     ItemTemplate {
         id: 4,
         item_type: 4, // footwear
-        base_model_id: 41,
+        base_model_id: 8,
         value1: 2,
         value2: 0,
         silver: 30,
@@ -245,7 +245,7 @@ pub const ITEM_TEMPLATES: &[ItemTemplate] = &[
     ItemTemplate {
         id: 5,
         item_type: 5, // gloves
-        base_model_id: 51,
+        base_model_id: 1,
         value1: 2,
         value2: 0,
         silver: 30,
@@ -261,7 +261,7 @@ pub const ITEM_TEMPLATES: &[ItemTemplate] = &[
     ItemTemplate {
         id: 6,
         item_type: 6, // hat
-        base_model_id: 61,
+        base_model_id: 7,
         value1: 3,
         value2: 0,
         silver: 35,
@@ -277,7 +277,7 @@ pub const ITEM_TEMPLATES: &[ItemTemplate] = &[
     ItemTemplate {
         id: 7,
         item_type: 7, // belt
-        base_model_id: 71,
+        base_model_id: 1,
         value1: 1,
         value2: 0,
         silver: 25,
@@ -293,7 +293,7 @@ pub const ITEM_TEMPLATES: &[ItemTemplate] = &[
     ItemTemplate {
         id: 8,
         item_type: 8, // amulet
-        base_model_id: 81,
+        base_model_id: 1,
         value1: 0,
         value2: 0,
         silver: 60,
@@ -309,7 +309,7 @@ pub const ITEM_TEMPLATES: &[ItemTemplate] = &[
     ItemTemplate {
         id: 9,
         item_type: 9, // ring
-        base_model_id: 91,
+        base_model_id: 5,
         value1: 0,
         value2: 0,
         silver: 55,
@@ -337,5 +337,174 @@ pub fn item_templates_for_level(level: i64) -> Vec<&'static ItemTemplate> {
         ITEM_TEMPLATES.iter().collect()
     } else {
         eligible
+    }
+}
+
+/// Maps an item type id to the internal equipment slot index used by the
+/// server database and the wire equipment section (Hat=0 .. Shield=9).
+/// Returns `None` for non-equipment items.
+pub fn item_slot_for_type(item_type: i64) -> Option<i64> {
+    Some(match item_type {
+        6 => 0,  // Hat
+        3 => 1,  // BreastPlate
+        5 => 2,  // Gloves
+        4 => 3,  // FootWear
+        8 => 4,  // Amulet
+        7 => 5,  // Belt
+        9 => 6,  // Ring
+        10 => 7, // Talisman
+        1 => 8,  // Weapon
+        2 => 9,  // Shield
+        _ => return None,
+    })
+}
+
+pub fn item_is_weapon(item_type: i64) -> bool {
+    item_type == 1
+}
+
+pub fn item_is_shield(item_type: i64) -> bool {
+    item_type == 2
+}
+
+/// Returns the required main class (0 = Warrior, 1 = Mage, 2 = Scout) for
+/// class-restricted equipment, or `None` for unrestricted slots (rings,
+/// amulets, talismans).
+pub fn item_class_requirement(
+    item_type: i64,
+    full_model_id: i64,
+) -> Option<i64> {
+    if !(1..=7).contains(&item_type) {
+        return None;
+    }
+    Some((full_model_id & 0xFFFF) / 1000)
+}
+
+/// Mirrors the class compatibility rules from sf-api for all 13 classes.
+pub fn item_can_be_used_by(
+    class_db: i64,
+    item_type: i64,
+    full_model_id: i64,
+) -> bool {
+    let Some(class_req) = item_class_requirement(item_type, full_model_id)
+    else {
+        return true;
+    };
+    let class = class_db - 1;
+    let weapon = item_is_weapon(item_type);
+    let shield = item_is_shield(item_type);
+    if shield && !matches!(class, 0 | 10) {
+        return false;
+    }
+    match class {
+        0 | 10 | 12 => class_req == 0,
+        5 => class_req == 0 && !shield,
+        2 => class_req == 2,
+        1 | 9 => class_req == 1,
+        3 => (class_req == 0 && weapon) || (class_req == 2 && !weapon),
+        7 | 8 => (class_req == 1 && weapon) || (class_req == 2 && !weapon),
+        4 | 11 => (class_req == 0 && weapon) || (class_req == 1 && !weapon),
+        6 => {
+            (class_req == 2 && weapon) || (class_req == 0 && !weapon && !shield)
+        }
+        _ => false,
+    }
+}
+
+pub fn item_can_be_equipped_by(
+    class_db: i64,
+    item_type: i64,
+    full_model_id: i64,
+) -> bool {
+    item_slot_for_type(item_type).is_some()
+        && item_can_be_used_by(class_db, item_type, full_model_id)
+}
+
+/// Chooses the main class (DB style 1 = Warrior, 2 = Mage, 3 = Scout) a
+/// shop should use for an item type so that the given player class can
+/// actually equip it.
+pub fn shop_class_for(class_db: i64, item_type: i64) -> i64 {
+    if item_slot_for_type(item_type).is_none() || !(1..=7).contains(&item_type)
+    {
+        return 1;
+    }
+    let class = class_db - 1;
+    let weapon = item_is_weapon(item_type);
+    let req = match class {
+        0 | 5 | 10 | 12 => 0,
+        2 => 2,
+        1 | 9 => 1,
+        3 if weapon => 0,
+        3 => 2,
+        7 | 8 if weapon => 1,
+        7 | 8 => 2,
+        4 | 11 if weapon => 0,
+        4 | 11 => 1,
+        6 if weapon => 2,
+        6 => 0,
+        _ => 0,
+    };
+    req + 1
+}
+
+pub fn class_can_wear_shield(class_db: i64) -> bool {
+    matches!(class_db, 1 | 11)
+}
+
+pub fn item_can_be_equipped_by_companion(
+    companion_class_db: i64,
+    item_type: i64,
+    full_model_id: i64,
+) -> bool {
+    !item_is_shield(item_type)
+        && item_slot_for_type(item_type).is_some()
+        && item_can_be_used_by(companion_class_db, item_type, full_model_id)
+}
+
+#[cfg(test)]
+mod item_rule_tests {
+    use super::*;
+
+    #[test]
+    fn slot_mapping_matches_equipment_wire_order() {
+        assert_eq!(item_slot_for_type(6), Some(0));
+        assert_eq!(item_slot_for_type(1), Some(8));
+        assert_eq!(item_slot_for_type(2), Some(9));
+        assert_eq!(item_slot_for_type(8), Some(4));
+        assert_eq!(item_slot_for_type(12), None);
+    }
+
+    #[test]
+    fn class_restrictions_match_official_rules() {
+        // Warrior can use a Warrior-class weapon.
+        assert!(item_can_be_equipped_by(1, 1, 11));
+        // Mage cannot use a Warrior weapon.
+        assert!(!item_can_be_equipped_by(2, 1, 11));
+        // BattleMage can use Warrior weapons and Mage armor.
+        assert!(item_can_be_equipped_by(5, 1, 11));
+        assert!(item_can_be_equipped_by(5, 6, 1061));
+        // Rings/amulets are unrestricted.
+        assert!(item_can_be_equipped_by(13, 9, 91));
+        // Companions cannot equip shields.
+        assert!(!item_can_be_equipped_by_companion(1, 2, 21));
+        assert!(item_can_be_equipped_by_companion(2, 1, 1011));
+    }
+
+    #[test]
+    fn shop_classes_are_always_usable_by_the_player_class() {
+        for class_db in 1..=13 {
+            for item_type in 1..=10 {
+                let shop_class = shop_class_for(class_db, item_type);
+                let model = (shop_class - 1) * 1000 + 11;
+                if item_is_shield(item_type) && !class_can_wear_shield(class_db)
+                {
+                    continue;
+                }
+                assert!(
+                    item_can_be_equipped_by(class_db, item_type, model),
+                    "class {class_db} should equip type {item_type} model {model}"
+                );
+            }
+        }
     }
 }
