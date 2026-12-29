@@ -50,7 +50,7 @@ pub struct PotionsSection {
 impl PotionsSection {
     pub fn from_snapshot(snap: &PollSnapshot) -> Self {
         Self {
-            unknown_leading: snap.character.silver,
+            unknown_leading: snap.character.id,
             rest: [0; 9],
         }
     }

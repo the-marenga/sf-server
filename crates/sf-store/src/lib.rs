@@ -5,9 +5,9 @@ use std::{
 
 use rand::{RngExt, distr::Alphanumeric};
 use sf_domain::{
-    ActiveExpeditionData, ActivityData, CharacterData, ExpeditionData,
-    ItemInstanceData, PollSnapshot, Portrait, PortraitData, QuestData, Session,
-    SettingsData, TavernData,
+    ActiveExpeditionData, ActivityData, ArenaData, CharacterData,
+    ExpeditionData, ItemInstanceData, PollSnapshot, Portrait, PortraitData,
+    QuestData, Session, SettingsData, TavernData,
 };
 use sqlx::{
     Row, SqlitePool,
@@ -69,6 +69,49 @@ pub struct FinishQuestResult {
     pub level: i64,
     pub experience: i64,
     pub item_template_id: Option<i64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ArenaFightUpdate {
+    pub world_id: i64,
+    pub player_id: i64,
+    pub opponent_id: i64,
+    pub silver_change: i64,
+    pub xp_change: i64,
+    pub honor_change: i64,
+    pub opponent_honor_change: i64,
+    pub use_mushroom: bool,
+    pub now: i64,
+    pub next_free_fight: i64,
+    pub increment_fights_for_xp: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ArenaFightApplied {
+    pub rank_pre: i64,
+    pub rank_post: i64,
+    pub silver_change: i64,
+    pub xp_change: i64,
+    pub honor_change: i64,
+    pub level: i64,
+    pub experience: i64,
+    pub mushrooms_spent: i64,
+}
+
+struct InsertCharacter<'a> {
+    world_id: i64,
+    name: &'a str,
+    mail: &'a str,
+    pw_hash: &'a str,
+    class: i64,
+    race: i64,
+    gender: i64,
+    crypto_key: &'a str,
+    portrait: &'a Portrait,
+    attributes: [i64; 5],
+    level: i64,
+    is_bot: bool,
+    created_at: i64,
 }
 
 struct QuestOffer {
@@ -222,46 +265,42 @@ impl Store {
         Ok(count > 0)
     }
 
-    pub async fn create_character(
-        &self,
-        input: NewCharacter,
-    ) -> Result<(), StoreError> {
-        let mut tx = self.pool.begin().await?;
-        let exists = sqlx::query_scalar::<_, i64>(
-            "SELECT COUNT(*) FROM characters WHERE world_id = ? AND lower(name) = lower(?)",
-        )
-        .bind(input.world_id)
-        .bind(&input.name)
-        .fetch_one(&mut *tx)
-        .await?;
-        if exists > 0 {
-            return Err(StoreError::CharacterExists);
-        }
-        let created_at = now_unix();
+    async fn insert_character_tx(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        input: &InsertCharacter<'_>,
+    ) -> Result<i64, StoreError> {
         let id = sqlx::query_scalar::<_, i64>(
             "INSERT INTO characters
-             (world_id, name, mail, pw_hash, class, race, gender, crypto_key, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+             (world_id, name, mail, pw_hash, class, race, gender, level,
+              crypto_key, created_at, is_bot)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
         )
         .bind(input.world_id)
-        .bind(&input.name)
-        .bind(&input.mail)
-        .bind(&input.pw_hash)
+        .bind(input.name)
+        .bind(input.mail)
+        .bind(input.pw_hash)
         .bind(input.class)
         .bind(input.race)
         .bind(input.gender)
-        .bind(&input.crypto_key)
-        .bind(created_at)
-        .fetch_one(&mut *tx)
+        .bind(input.level)
+        .bind(input.crypto_key)
+        .bind(input.created_at)
+        .bind(i64::from(input.is_bot))
+        .fetch_one(&mut **tx)
         .await?;
 
         sqlx::query(
             "INSERT INTO character_attributes
              (character_id, strength, dexterity, intelligence, stamina, luck)
-             VALUES (?, 3, 6, 8, 2, 4)",
+             VALUES (?, ?, ?, ?, ?, ?)",
         )
         .bind(id)
-        .execute(&mut *tx)
+        .bind(input.attributes[0])
+        .bind(input.attributes[1])
+        .bind(input.attributes[2])
+        .bind(input.attributes[3])
+        .bind(input.attributes[4])
+        .execute(&mut **tx)
         .await?;
 
         sqlx::query(
@@ -279,17 +318,17 @@ impl Store {
         .bind(input.portrait.ears)
         .bind(input.portrait.extra)
         .bind(input.portrait.horns)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
 
         sqlx::query("INSERT INTO activities (character_id) VALUES (?)")
             .bind(id)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
 
         let mut quest_ids = [0i64; 3];
         for (idx, slot) in (1..=3).enumerate() {
-            let offer = roll_quest_offer(1);
+            let offer = roll_quest_offer(input.level);
             quest_ids[idx] = sqlx::query_scalar::<_, i64>(
                 "INSERT INTO quests
                  (character_id, slot, flavor1, flavor2, monster, location, length, xp, silver, mushrooms, item)
@@ -304,7 +343,7 @@ impl Store {
             .bind(offer.silver)
             .bind(offer.mushrooms)
             .bind(offer.item)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await?;
         }
 
@@ -317,7 +356,7 @@ impl Store {
         .bind(quest_ids[0])
         .bind(quest_ids[1])
         .bind(quest_ids[2])
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
 
         for _ in 0..2 {
@@ -328,17 +367,354 @@ impl Store {
             )
             .bind(id)
             .bind(random_expedition_duration())
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         }
 
         sqlx::query("INSERT INTO settings (character_id) VALUES (?)")
             .bind(id)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
 
+        sqlx::query("INSERT INTO arenas (character_id) VALUES (?)")
+            .bind(id)
+            .execute(&mut **tx)
+            .await?;
+
+        Ok(id)
+    }
+
+    pub async fn create_character(
+        &self,
+        input: NewCharacter,
+    ) -> Result<(), StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let exists = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM characters WHERE world_id = ? AND lower(name) = lower(?)",
+        )
+        .bind(input.world_id)
+        .bind(&input.name)
+        .fetch_one(&mut *tx)
+        .await?;
+        if exists > 0 {
+            return Err(StoreError::CharacterExists);
+        }
+        let created_at = now_unix();
+        let id = Self::insert_character_tx(
+            &mut tx,
+            &InsertCharacter {
+                world_id: input.world_id,
+                name: &input.name,
+                mail: &input.mail,
+                pw_hash: &input.pw_hash,
+                class: input.class,
+                race: input.race,
+                gender: input.gender,
+                crypto_key: &input.crypto_key,
+                portrait: &input.portrait,
+                attributes: [3, 6, 8, 2, 4],
+                level: 1,
+                is_bot: false,
+                created_at,
+            },
+        )
+        .await?;
         tx.commit().await?;
+        // Populate the arena roster immediately so a fresh world has
+        // opponents available on the first Poll.
+        let _ = self.refresh_arena(id, input.world_id, created_at).await?;
         Ok(())
+    }
+
+    /// Ensures the character has an arena row and three opponents. Real
+    /// characters in the same world are preferred; hidden bot characters are
+    /// created only when the world is too small.
+    pub async fn refresh_arena(
+        &self,
+        character_id: i64,
+        world_id: i64,
+        now: i64,
+    ) -> Result<ArenaData, StoreError> {
+        let _ = now;
+        let mut tx = self.pool.begin().await?;
+        let today: String =
+            sqlx::query_scalar("SELECT date('now','localtime')")
+                .fetch_one(&mut *tx)
+                .await?;
+        sqlx::query("INSERT OR IGNORE INTO arenas (character_id) VALUES (?)")
+            .bind(character_id)
+            .execute(&mut *tx)
+            .await?;
+        let row = sqlx::query(
+            "SELECT next_free_fight, fights_for_xp, enemy1, enemy2, enemy3,
+                    enemy_day, enemy_pending
+             FROM arenas WHERE character_id = ?",
+        )
+        .bind(character_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        let next_free_fight: i64 = row.try_get("next_free_fight")?;
+        let fights_for_xp: i64 = row.try_get("fights_for_xp")?;
+        let current = [
+            row.try_get::<i64, _>("enemy1")?,
+            row.try_get::<i64, _>("enemy2")?,
+            row.try_get::<i64, _>("enemy3")?,
+        ];
+        let enemy_day: String = row.try_get("enemy_day")?;
+        let enemy_pending: i64 = row.try_get("enemy_pending")?;
+
+        let stale = enemy_pending != 0 || enemy_day != today;
+        if !stale {
+            let nonzero = current.iter().filter(|id| **id != 0).count();
+            let valid: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM characters
+                 WHERE world_id = ? AND is_bot = 0
+                   AND id IN (?, ?, ?)",
+            )
+            .bind(world_id)
+            .bind(current[0])
+            .bind(current[1])
+            .bind(current[2])
+            .fetch_one(&mut *tx)
+            .await?;
+            let has_opponent: i64 = if nonzero == 0 {
+                sqlx::query_scalar(
+                    "SELECT COUNT(*) FROM characters
+                     WHERE world_id = ? AND id != ? AND is_bot = 0",
+                )
+                .bind(world_id)
+                .bind(character_id)
+                .fetch_one(&mut *tx)
+                .await?
+            } else {
+                i64::from(valid as usize == nonzero)
+            };
+            let must_refresh = if nonzero == 0 {
+                has_opponent > 0
+            } else {
+                valid as usize != nonzero
+            };
+            if !must_refresh {
+                tx.commit().await?;
+                return Ok(ArenaData {
+                    next_free_fight,
+                    fights_for_xp,
+                    enemy_ids: current,
+                });
+            }
+        }
+
+        let mut opponents: Vec<i64> = sqlx::query_scalar(
+            "SELECT id FROM characters
+             WHERE world_id = ? AND id != ? AND is_bot = 0
+             ORDER BY abs(level - ?) ASC, honor DESC, id ASC",
+        )
+        .bind(world_id)
+        .bind(character_id)
+        .bind(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT level FROM characters WHERE id = ?",
+            )
+            .bind(character_id)
+            .fetch_one(&mut *tx)
+            .await?,
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+
+        let enemies = {
+            let mut rng = rand::rng();
+            let take = opponents.len().min(3);
+            for i in 0..take {
+                let j = rng.random_range(i..opponents.len());
+                opponents.swap(i, j);
+            }
+            let mut out = [0i64; 3];
+            for (idx, id) in opponents.into_iter().take(3).enumerate() {
+                out[idx] = id;
+            }
+            out
+        };
+        sqlx::query(
+            "UPDATE arenas
+             SET enemy1 = ?, enemy2 = ?, enemy3 = ?,
+                 enemy_day = ?, enemy_pending = 0
+             WHERE character_id = ?",
+        )
+        .bind(enemies[0])
+        .bind(enemies[1])
+        .bind(enemies[2])
+        .bind(&today)
+        .bind(character_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(ArenaData {
+            next_free_fight,
+            fights_for_xp,
+            enemy_ids: enemies,
+        })
+    }
+
+    pub async fn character_id_by_ident(
+        &self,
+        world_id: i64,
+        ident: &str,
+    ) -> Result<Option<i64>, StoreError> {
+        let found = if let Ok(id) = ident.parse::<i64>() {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT id FROM characters WHERE world_id = ? AND id = ?",
+            )
+            .bind(world_id)
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?
+        } else {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT id FROM characters WHERE world_id = ? AND lower(name) = lower(?)",
+            )
+            .bind(world_id)
+            .bind(ident)
+            .fetch_optional(&self.pool)
+            .await?
+        };
+        Ok(found)
+    }
+
+    pub async fn apply_arena_fight(
+        &self,
+        update: &ArenaFightUpdate,
+    ) -> Result<ArenaFightApplied, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let row = sqlx::query(
+            "SELECT c.silver, c.mushrooms, c.honor, c.level, c.experience,
+                    COALESCE(a.next_free_fight, 0) AS next_free_fight,
+                    COALESCE(a.fights_for_xp, 0) AS fights_for_xp
+             FROM characters c
+             LEFT JOIN arenas a ON a.character_id = c.id
+             WHERE c.id = ? AND c.world_id = ?",
+        )
+        .bind(update.player_id)
+        .bind(update.world_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(StoreError::NotFound)?;
+        let silver: i64 = row.try_get("silver")?;
+        let mushrooms: i64 = row.try_get("mushrooms")?;
+        let honor: i64 = row.try_get("honor")?;
+        let level: i64 = row.try_get("level")?;
+        let experience: i64 = row.try_get("experience")?;
+        let next_free_fight: i64 = row.try_get("next_free_fight")?;
+        let fights_for_xp: i64 = row.try_get("fights_for_xp")?;
+
+        let waiting = update.now < next_free_fight;
+        if waiting && !update.use_mushroom {
+            return Err(StoreError::StillBusy);
+        }
+        let mushrooms_spent = if waiting && update.use_mushroom {
+            if mushrooms < 1 {
+                return Err(StoreError::NotEnoughMoney);
+            }
+            1
+        } else {
+            0
+        };
+
+        let rank_pre = Self::world_rank_with_honor(
+            &mut tx, update.world_id, update.player_id, honor,
+        )
+        .await?;
+
+        let new_honor = (honor + update.honor_change).max(0);
+        let actual_honor = new_honor - honor;
+        let new_silver = (silver + update.silver_change).max(0);
+        let actual_silver = new_silver - silver;
+        let xp = update.xp_change.max(0);
+        let (new_level, new_experience) =
+            sf_domain::apply_experience(level, experience, xp);
+        let actual_xp = if new_level == level {
+            new_experience - experience
+        } else {
+            xp
+        };
+
+        sqlx::query(
+            "UPDATE characters
+             SET silver = ?, mushrooms = ?, honor = ?, level = ?, experience = ?
+             WHERE id = ?",
+        )
+        .bind(new_silver)
+        .bind(mushrooms - mushrooms_spent)
+        .bind(new_honor)
+        .bind(new_level)
+        .bind(new_experience)
+        .bind(update.player_id)
+        .execute(&mut *tx)
+        .await?;
+
+        sqlx::query(
+            "UPDATE characters
+             SET honor = max(0, honor + ?)
+             WHERE id = ? AND world_id = ?",
+        )
+        .bind(update.opponent_honor_change)
+        .bind(update.opponent_id)
+        .bind(update.world_id)
+        .execute(&mut *tx)
+        .await?;
+
+        let fights_for_xp = if update.increment_fights_for_xp {
+            (fights_for_xp + 1).min(10)
+        } else {
+            fights_for_xp
+        };
+        sqlx::query(
+            "UPDATE arenas
+             SET next_free_fight = ?, fights_for_xp = ?, enemy_pending = 1
+             WHERE character_id = ?",
+        )
+        .bind(update.next_free_fight)
+        .bind(fights_for_xp)
+        .bind(update.player_id)
+        .execute(&mut *tx)
+        .await?;
+
+        let rank_post = Self::world_rank_with_honor(
+            &mut tx, update.world_id, update.player_id, new_honor,
+        )
+        .await?;
+        tx.commit().await?;
+
+        Ok(ArenaFightApplied {
+            rank_pre,
+            rank_post,
+            silver_change: actual_silver,
+            xp_change: actual_xp,
+            honor_change: actual_honor,
+            level: new_level,
+            experience: new_experience,
+            mushrooms_spent,
+        })
+    }
+
+    async fn world_rank_with_honor(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        world_id: i64,
+        player_id: i64,
+        honor: i64,
+    ) -> Result<i64, StoreError> {
+        let rank: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM characters x
+             WHERE x.world_id = ? AND x.is_bot = 0
+               AND (x.honor > ? OR (x.honor = ? AND x.id <= ?))",
+        )
+        .bind(world_id)
+        .bind(honor)
+        .bind(honor)
+        .bind(player_id)
+        .fetch_one(&mut **tx)
+        .await?;
+        Ok(rank)
     }
 
     pub async fn find_login(
@@ -349,7 +725,7 @@ impl Store {
         let row = sqlx::query(
             "SELECT id, world_id, name, pw_hash, crypto_key
              FROM characters
-             WHERE world_id = ? AND lower(name) = lower(?)",
+             WHERE world_id = ? AND is_bot = 0 AND lower(name) = lower(?)",
         )
         .bind(world_id)
         .bind(name)
@@ -489,9 +865,14 @@ impl Store {
                     ae.reward2_type AS ae_r2t, ae.reward2_amount AS ae_r2a,
                     ae.reward3_type AS ae_r3t, ae.reward3_amount AS ae_r3a,
                     (SELECT COUNT(*) FROM characters x
-                     WHERE x.world_id = c.world_id
+                     WHERE x.world_id = c.world_id AND x.is_bot = 0
                        AND (x.honor > c.honor OR (x.honor = c.honor AND x.id <= c.id))) AS rank,
-                    (SELECT COUNT(*) FROM characters x WHERE x.world_id = c.world_id) AS max_rank,
+                    (SELECT COUNT(*) FROM characters x WHERE x.world_id = c.world_id AND x.is_bot = 0) AS max_rank,
+                    COALESCE(ar.next_free_fight, 0) AS arena_next_free,
+                    COALESCE(ar.fights_for_xp, 0) AS arena_fights_for_xp,
+                    COALESCE(ar.enemy1, 0) AS arena_enemy1,
+                    COALESCE(ar.enemy2, 0) AS arena_enemy2,
+                    COALESCE(ar.enemy3, 0) AS arena_enemy3,
                     COALESCE((SELECT json_group_array(json_object(
                         'id', ci.id, 'container', ci.container, 'slot', ci.slot,
                         'item_type', ci.item_type, 'gem_type', ci.gem_type,
@@ -514,6 +895,7 @@ impl Store {
              JOIN quests q3 ON q3.id = t.quest3
              JOIN settings st ON st.character_id = c.id
              LEFT JOIN active_expeditions ae ON ae.character_id = c.id
+             LEFT JOIN arenas ar ON ar.character_id = c.id
              WHERE c.id = ?",
         )
         .bind(character_id)
@@ -635,6 +1017,15 @@ impl Store {
         }
 
         Ok(PollSnapshot {
+            arena: ArenaData {
+                next_free_fight: get("arena_next_free")?,
+                fights_for_xp: get("arena_fights_for_xp")?,
+                enemy_ids: [
+                    get("arena_enemy1")?,
+                    get("arena_enemy2")?,
+                    get("arena_enemy3")?,
+                ],
+            },
             character: CharacterData {
                 id: get("id")?,
                 name: row.try_get("name")?,
@@ -1150,7 +1541,7 @@ impl Store {
                      WHERE x.world_id = c.world_id
                        AND (x.honor > c.honor OR (x.honor = c.honor AND x.id <= c.id))) AS rank
              FROM characters c
-             WHERE c.world_id = ? AND lower(c.name) = lower(?)",
+             WHERE c.world_id = ? AND c.is_bot = 0 AND lower(c.name) = lower(?)",
         )
         .bind(world_id)
         .bind(name)
@@ -1186,7 +1577,7 @@ impl Store {
                      JOIN guilds g ON g.id = gm.guild_id
                      WHERE gm.character_id = c.id) AS guild
              FROM characters c
-             WHERE c.world_id = ?
+             WHERE c.world_id = ? AND c.is_bot = 0
              ORDER BY c.honor DESC, c.id ASC
              LIMIT ? OFFSET ?",
         )
@@ -1275,7 +1666,7 @@ impl Store {
         world_id: i64,
     ) -> Result<(i64, i64), StoreError> {
         let characters = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM characters WHERE world_id = ?",
+            "SELECT COUNT(*) FROM characters WHERE world_id = ? AND is_bot = 0",
         )
         .bind(world_id)
         .fetch_one(&self.pool)

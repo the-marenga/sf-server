@@ -57,6 +57,6 @@ node scripts/smoke-client.mjs
 
 ## Feature scope
 
-Implemented: account check/create/login/delete, settings, login snapshot + delta Poll, portrait/tutorial/description/mount, tavern quests with generated offers/rerolls and item rewards, character inventory/equipment rendering backed by SQLite + the static item catalog (`sf-data`), expeditions, player/group Hall of Fame, scrapbook/Helpshift/Twitch stubs, pending reward stub.
+Implemented: account check/create/login/delete, settings, login snapshot + delta Poll, portrait/tutorial/description/mount, tavern quests with generated offers/rerolls and item rewards, character inventory/equipment rendering backed by SQLite + the static item catalog (`sf-data`), expeditions, arena battles with server-side combat simulation and opponent lookup, player/group Hall of Fame, scrapbook/Helpshift/Twitch stubs, pending reward stub.
 
-Removed or stubbed: arena, world boss, whisper cheat/debug commands, legacy equipment/shop mutation commands.
+Removed or stubbed: world boss, whisper cheat/debug commands, legacy equipment/shop mutation commands.

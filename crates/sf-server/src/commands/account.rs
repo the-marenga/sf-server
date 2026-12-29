@@ -10,7 +10,11 @@ use sf_protocol::{
 use sf_store::{NewCharacter, random_crypto_key};
 
 use super::{ArgsExt, HandlerOutput, map_store_error};
-use crate::{poll, state::AppState, util::language_name};
+use crate::{
+    poll,
+    state::AppState,
+    util::{language_name, now_unix},
+};
 
 pub async fn account_check(
     state: &AppState,
@@ -100,6 +104,11 @@ pub async fn account_login(
     let session = state
         .store
         .create_session(&record)
+        .await
+        .map_err(map_store_error)?;
+    let _ = state
+        .store
+        .refresh_arena(session.player_id, state.world_id, now_unix())
         .await
         .map_err(map_store_error)?;
     Ok(HandlerOutput {
