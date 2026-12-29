@@ -55,8 +55,12 @@ impl HandlerOutput {
     }
 
     pub fn poll_delta() -> Self {
+        Self::poll_delta_with(Response::new())
+    }
+
+    pub fn poll_delta_with(response: Response) -> Self {
         Self {
-            response: Response::new(),
+            response,
             new_session: None,
             poll: PollMode::Delta,
             tracking: None,
@@ -69,6 +73,7 @@ pub fn map_store_error(error: StoreError) -> GameError {
         StoreError::CharacterExists => GameError::CharacterExists,
         StoreError::NotEnoughMoney => GameError::NotEnoughMoney,
         StoreError::StillBusy => GameError::StillBusy,
+        StoreError::NotWorking => GameError::NotWorking,
         StoreError::BadRequest => GameError::BadRequest,
         StoreError::NotFound => GameError::InvalidAuth,
         other => {
@@ -119,6 +124,9 @@ enum Command {
     PlayerAttributeIncrease,
     PlayerAdventureStart,
     PlayerAdventureFinished,
+    PlayerWorkStart,
+    PlayerWorkStop,
+    PlayerWorkFinished,
     PlayerArenaEnemy,
     PlayerArenaFight,
     PlayerLookAt,
@@ -151,6 +159,9 @@ impl Command {
             "PlayerAttributIncrease" => Self::PlayerAttributeIncrease,
             "PlayerAdventureStart" => Self::PlayerAdventureStart,
             "PlayerAdventureFinished" => Self::PlayerAdventureFinished,
+            "PlayerWorkStart" => Self::PlayerWorkStart,
+            "PlayerWorkStop" => Self::PlayerWorkStop,
+            "PlayerWorkFinished" => Self::PlayerWorkFinished,
             "PlayerArenaEnemy" => Self::PlayerArenaEnemy,
             "PlayerArenaFight" => Self::PlayerArenaFight,
             "PlayerLookAt" => Self::PlayerLookAt,
@@ -220,6 +231,15 @@ pub async fn dispatch(
         }
         Command::PlayerAdventureFinished => {
             tavern::player_finish_quest(state, &session).await?
+        }
+        Command::PlayerWorkStart => {
+            tavern::player_start_work(state, &session, &args).await?
+        }
+        Command::PlayerWorkStop => {
+            tavern::player_stop_work(state, &session).await?
+        }
+        Command::PlayerWorkFinished => {
+            tavern::player_finish_work(state, &session).await?
         }
         Command::PlayerArenaEnemy => {
             arena::player_arena_enemy(state, &session).await?

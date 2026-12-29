@@ -64,6 +64,10 @@ pub fn compose_full(
     expeditions::push_active_expedition(&mut resp, snapshot, session, now);
     resp.push(&CharacterStatusSection::from_snapshot(snapshot, now));
 
+    resp.push_raw(
+        "wagesperhour",
+        sf_data::guard_wage_per_hour(snapshot.character.level).to_string(),
+    );
     resp.push_raw("events", EVENTS_DEFAULT);
     resp.push_raw("timestamp", now.to_string());
     resp.push_raw("maxrank", snapshot.character.max_rank.to_string());
@@ -215,6 +219,22 @@ mod tests {
         assert_eq!(exp_len, 16);
         assert_eq!(expeditions.entries.len(), 2);
         assert_eq!(expeditions.wire_len(), 16);
+    }
+
+    #[test]
+    fn wages_section_scales_with_character_level() {
+        let mut snapshot = PollSnapshot::default();
+        snapshot.character.level = 100;
+        let session = Session {
+            player_id: 1,
+            world_id: 1,
+            session_id: "s".to_string(),
+            crypto_id: "0-00000000000000".to_string(),
+            crypto_key: "k".to_string(),
+            login_count: 1,
+        };
+        let body = compose_full(&snapshot, &session, None, 1).finish();
+        assert_eq!(section_value(&body, "wagesperhour"), "65100");
     }
 
     #[test]

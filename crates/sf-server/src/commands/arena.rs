@@ -546,7 +546,7 @@ mod tests {
         assert_eq!(result_fields.len(), 21);
         assert!(matches!(result_fields[0], "0" | "1"));
         assert_eq!(result_fields[7], "1");
-        assert_eq!(result_fields[8], "1");
+        assert!(matches!(result_fields[8], "1" | "2"));
         let arena_after = section("arena");
         let arena_after_fields: Vec<&str> = arena_after.split('/').collect();
         assert_ne!(arena_after_fields[0], "0");

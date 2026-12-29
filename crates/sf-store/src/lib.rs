@@ -28,6 +28,8 @@ pub enum StoreError {
     NotEnoughMoney,
     #[error("still busy")]
     StillBusy,
+    #[error("you are not working")]
+    NotWorking,
     #[error("bad request")]
     BadRequest,
 }
@@ -2124,6 +2126,117 @@ impl Store {
         .await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    pub async fn start_work(
+        &self,
+        character_id: i64,
+        hours: i64,
+        now: i64,
+    ) -> Result<(), StoreError> {
+        if !(1..=10).contains(&hours) {
+            return Err(StoreError::BadRequest);
+        }
+        let duration = hours.checked_mul(3600).ok_or(StoreError::BadRequest)?;
+        let busy_until =
+            now.checked_add(duration).ok_or(StoreError::BadRequest)?;
+        let mut tx = self.pool.begin().await?;
+        let row =
+            sqlx::query("SELECT typ FROM activities WHERE character_id = ?")
+                .bind(character_id)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or(StoreError::BadRequest)?;
+        let typ: i64 = row.try_get("typ")?;
+        if typ != 0 {
+            return Err(StoreError::StillBusy);
+        }
+        sqlx::query(
+            "UPDATE activities
+             SET typ = 1, sub_type = ?, started = ?, busy_until = ?
+             WHERE character_id = ?",
+        )
+        .bind(hours)
+        .bind(now)
+        .bind(busy_until)
+        .bind(character_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn stop_work(&self, character_id: i64) -> Result<(), StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let row =
+            sqlx::query("SELECT typ FROM activities WHERE character_id = ?")
+                .bind(character_id)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or(StoreError::BadRequest)?;
+        let typ: i64 = row.try_get("typ")?;
+        if typ != 1 {
+            return Err(StoreError::NotWorking);
+        }
+        sqlx::query(
+            "UPDATE activities
+             SET typ = 0, sub_type = 0, started = 0, busy_until = 0
+             WHERE character_id = ?",
+        )
+        .bind(character_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn finish_work(
+        &self,
+        character_id: i64,
+        now: i64,
+    ) -> Result<i64, StoreError> {
+        let mut tx = self.pool.begin().await?;
+        let row = sqlx::query(
+            "SELECT a.typ, a.sub_type, a.busy_until, c.level
+             FROM characters c
+             JOIN activities a ON a.character_id = c.id
+             WHERE c.id = ?",
+        )
+        .bind(character_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(StoreError::BadRequest)?;
+        let typ: i64 = row.try_get("typ")?;
+        if typ != 1 {
+            return Err(StoreError::NotWorking);
+        }
+        let busy_until: i64 = row.try_get("busy_until")?;
+        if busy_until > now {
+            return Err(StoreError::StillBusy);
+        }
+        let hours: i64 = row.try_get("sub_type")?;
+        if !(1..=10).contains(&hours) {
+            return Err(StoreError::BadRequest);
+        }
+        let level: i64 = row.try_get("level")?;
+        let reward = sf_data::guard_wage_per_hour(level)
+            .checked_mul(hours)
+            .ok_or(StoreError::BadRequest)?;
+        sqlx::query(
+            "UPDATE activities
+             SET typ = 0, sub_type = 0, started = 0, busy_until = 0
+             WHERE character_id = ?",
+        )
+        .bind(character_id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("UPDATE characters SET silver = silver + ? WHERE id = ?")
+            .bind(reward)
+            .bind(character_id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(reward)
     }
 
     pub async fn start_quest(
