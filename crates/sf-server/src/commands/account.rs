@@ -2,19 +2,15 @@ use sf_data::{
     Portrait, is_invalid_name, is_valid_class, is_valid_gender, is_valid_race,
 };
 use sf_domain::{GameError, Session};
-use sf_protocol::{
-    command::CommandArguments,
-    crypto::{HASH_CONST, sha1_hash},
-    wire::Response,
-};
+use sf_protocol::command::CommandArguments;
+use sf_protocol::crypto::{HASH_CONST, sha1_hash};
+use sf_protocol::wire::Response;
 use sf_store::{NewCharacter, random_crypto_key};
 
 use super::{ArgsExt, HandlerOutput, map_store_error};
-use crate::{
-    poll,
-    state::AppState,
-    util::{language_name, now_unix},
-};
+use crate::poll;
+use crate::state::AppState;
+use crate::util::{language_name, now_unix};
 
 pub async fn account_check(
     state: &AppState,

@@ -1,17 +1,16 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use sf_domain::{
-    GameError, PollSnapshot, Session,
-    combat::{
-        BattleAction, BattleReport, Fighter, fighter_from_snapshot,
-        simulate_battle,
-    },
+use sf_domain::combat::{
+    BattleAction, BattleReport, Fighter, fighter_from_snapshot, simulate_battle,
 };
-use sf_protocol::{command::CommandArguments, wire::Response};
+use sf_domain::{GameError, PollSnapshot, Session};
+use sf_protocol::command::CommandArguments;
+use sf_protocol::wire::Response;
 use sf_store::ArenaFightUpdate;
 
 use super::{ArgsExt, HandlerOutput, map_store_error};
-use crate::{state::AppState, util::now_unix};
+use crate::state::AppState;
+use crate::util::now_unix;
 
 pub const ARENA_COOLDOWN_SECS: i64 = 10 * 60;
 
@@ -381,13 +380,11 @@ mod tests {
     async fn arena_fight_flow_end_to_end() {
         use crate::commands::dispatch;
         use crate::config::Config;
-        use sf_protocol::{
-            constants::{
-                DEFAULT_CRYPTO_ID, DEFAULT_CRYPTO_KEY, DEFAULT_SESSION_ID,
-            },
-            crypto::{HASH_CONST, sha1_hash},
-            wire::split_sections,
+        use sf_protocol::constants::{
+            DEFAULT_CRYPTO_ID, DEFAULT_CRYPTO_KEY, DEFAULT_SESSION_ID,
         };
+        use sf_protocol::crypto::{HASH_CONST, sha1_hash};
+        use sf_protocol::wire::split_sections;
 
         let dir = tempfile::tempdir().unwrap();
         let state = AppState::new(Config {

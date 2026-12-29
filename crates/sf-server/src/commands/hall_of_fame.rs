@@ -1,7 +1,8 @@
 use std::fmt::Write;
 
 use sf_domain::{GameError, Session};
-use sf_protocol::{command::CommandArguments, wire::Response};
+use sf_protocol::command::CommandArguments;
+use sf_protocol::wire::Response;
 
 use super::{ArgsExt, HandlerOutput, map_store_error};
 use crate::state::AppState;

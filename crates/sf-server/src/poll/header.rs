@@ -1,5 +1,6 @@
 use sf_domain::Session;
-use sf_protocol::{constants::*, wire::Response};
+use sf_protocol::constants::*;
+use sf_protocol::wire::Response;
 
 pub fn push_header(
     resp: &mut Response,

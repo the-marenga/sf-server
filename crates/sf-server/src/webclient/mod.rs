@@ -1,10 +1,8 @@
 use std::time::Duration;
 
-use axum::{
-    extract::{Request, State},
-    http::{StatusCode, header},
-    response::{Html, IntoResponse, Response},
-};
+use axum::extract::{Request, State};
+use axum::http::{StatusCode, header};
+use axum::response::{Html, IntoResponse, Response};
 use serde_json::json;
 
 use crate::state::AppState;

@@ -1,17 +1,12 @@
 use sf_domain::{GameError, Session, to_sf_string};
-use sf_protocol::{
-    command::CommandArguments,
-    wire::{Response, ResponseSection},
-};
+use sf_protocol::command::CommandArguments;
+use sf_protocol::wire::{Response, ResponseSection};
 
 use super::{ArgsExt, HandlerOutput, map_store_error};
-use crate::{
-    poll::{
-        character::CharacterSaveSection, items::EquipmentSection,
-        resources::PotionsSection,
-    },
-    state::AppState,
-};
+use crate::poll::character::CharacterSaveSection;
+use crate::poll::items::EquipmentSection;
+use crate::poll::resources::PotionsSection;
+use crate::state::AppState;
 
 pub async fn player_look_at(
     state: &AppState,

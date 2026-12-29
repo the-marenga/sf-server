@@ -1,18 +1,17 @@
-use std::{
-    path::Path,
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use std::path::Path;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use rand::{RngExt, distr::Alphanumeric};
+use rand::RngExt;
+use rand::distr::Alphanumeric;
 use sf_domain::{
     ActiveExpeditionData, ActivityData, ArenaData, CharacterData,
     ExpeditionData, ItemInstanceData, PollSnapshot, Portrait, PortraitData,
     QuestData, Session, SettingsData, TavernData,
 };
-use sqlx::{
-    Row, SqlitePool,
-    sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
+use sqlx::sqlite::{
+    SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions,
 };
+use sqlx::{Row, SqlitePool};
 use thiserror::Error;
 
 #[derive(Debug, Error)]

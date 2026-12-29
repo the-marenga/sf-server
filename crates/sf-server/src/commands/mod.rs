@@ -9,10 +9,13 @@ pub mod system;
 pub mod tavern;
 
 use sf_domain::{GameError, Session};
-use sf_protocol::{command::CommandArguments, wire::Response};
+use sf_protocol::command::CommandArguments;
+use sf_protocol::wire::Response;
 use sf_store::StoreError;
 
-use crate::{poll, state::AppState, util::now_unix};
+use crate::poll;
+use crate::state::AppState;
+use crate::util::now_unix;
 
 pub struct HandlerOutput {
     pub response: Response,
@@ -295,13 +298,11 @@ mod tests {
     use super::*;
     use crate::config::Config;
     use crate::state::AppState;
-    use sf_protocol::{
-        constants::{
-            DEFAULT_CRYPTO_ID, DEFAULT_CRYPTO_KEY, DEFAULT_SESSION_ID,
-        },
-        crypto::{HASH_CONST, sha1_hash},
-        wire::split_sections,
+    use sf_protocol::constants::{
+        DEFAULT_CRYPTO_ID, DEFAULT_CRYPTO_KEY, DEFAULT_SESSION_ID,
     };
+    use sf_protocol::crypto::{HASH_CONST, sha1_hash};
+    use sf_protocol::wire::split_sections;
 
     fn test_config(dir: &std::path::Path) -> Config {
         Config {

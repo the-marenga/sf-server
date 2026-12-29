@@ -1,14 +1,13 @@
-use std::{
-    collections::HashMap,
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use reqwest::Client;
 use sf_store::Store;
 use tokio::sync::RwLock;
 
-use crate::{config::Config, poll::PollCache};
+use crate::config::Config;
+use crate::poll::PollCache;
 
 pub struct AppState {
     pub store: Store,

@@ -2,10 +2,8 @@ use std::borrow::Cow;
 
 use sf_data::{ItemTemplate, item_template};
 use sf_domain::{ItemInstanceData, PollSnapshot};
-use sf_protocol::{
-    WireShape,
-    wire::{ResponseSection, ValueWriter, WireValue},
-};
+use sf_protocol::WireShape;
+use sf_protocol::wire::{ResponseSection, ValueWriter, WireValue};
 
 #[derive(Debug, Clone, WireShape)]
 pub struct ItemWire {
