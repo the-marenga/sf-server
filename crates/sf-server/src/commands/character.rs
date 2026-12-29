@@ -1,9 +1,11 @@
 use sf_data::{Portrait, is_valid_gender, is_valid_race};
 use sf_domain::{GameError, Session, from_sf_string};
-use sf_protocol::{command::CommandArguments, wire::Response};
+use sf_protocol::command::CommandArguments;
+use sf_protocol::wire::Response;
 
 use super::{ArgsExt, HandlerOutput, map_store_error};
-use crate::{state::AppState, util::now_unix};
+use crate::state::AppState;
+use crate::util::now_unix;
 
 pub async fn player_tutorial(
     state: &AppState,
@@ -98,13 +100,11 @@ mod tests {
     use crate::commands::dispatch;
     use crate::config::Config;
     use crate::state::AppState;
-    use sf_protocol::{
-        constants::{
-            DEFAULT_CRYPTO_ID, DEFAULT_CRYPTO_KEY, DEFAULT_SESSION_ID,
-        },
-        crypto::{HASH_CONST, sha1_hash},
-        wire::split_sections,
+    use sf_protocol::constants::{
+        DEFAULT_CRYPTO_ID, DEFAULT_CRYPTO_KEY, DEFAULT_SESSION_ID,
     };
+    use sf_protocol::crypto::{HASH_CONST, sha1_hash};
+    use sf_protocol::wire::split_sections;
 
     async fn create_and_login(state: &AppState, name: &str) -> Session {
         let unauth = Session {

@@ -1,5 +1,6 @@
 use sf_domain::{PollSnapshot, Session};
-use sf_protocol::{WireSection, WireShape, wire::Response};
+use sf_protocol::wire::Response;
+use sf_protocol::{WireSection, WireShape};
 
 #[derive(Debug, Clone, WireShape)]
 pub struct ExpeditionEntry {

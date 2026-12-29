@@ -1,21 +1,21 @@
-use std::{collections::HashMap, sync::Arc};
+use std::collections::HashMap;
+use std::sync::Arc;
 
-use axum::{
-    body::Body,
-    extract::{Query, State},
-    http::header::CONTENT_TYPE,
-    response::Response as AxumResponse,
-};
+use axum::body::Body;
+use axum::extract::{Query, State};
+use axum::http::header::CONTENT_TYPE;
+use axum::response::Response as AxumResponse;
 use base64::Engine;
 use sf_domain::{GameError, Session};
-use sf_protocol::{
-    command::CommandArguments,
-    constants::{DEFAULT_CRYPTO_ID, DEFAULT_CRYPTO_KEY, DEFAULT_SESSION_ID},
-    crypto::decrypt_server_request,
-    wire::error_response,
+use sf_protocol::command::CommandArguments;
+use sf_protocol::constants::{
+    DEFAULT_CRYPTO_ID, DEFAULT_CRYPTO_KEY, DEFAULT_SESSION_ID,
 };
+use sf_protocol::crypto::decrypt_server_request;
+use sf_protocol::wire::error_response;
 
-use crate::{commands, state::AppState};
+use crate::commands;
+use crate::state::AppState;
 
 fn text_response(body: String) -> AxumResponse {
     AxumResponse::builder()

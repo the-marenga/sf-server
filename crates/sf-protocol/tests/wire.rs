@@ -1,7 +1,7 @@
-use sf_protocol::{
-    WireSection, WireShape,
-    wire::{Response, ValueWriter, WireCursor, WireValue, split_sections},
+use sf_protocol::wire::{
+    Response, ValueWriter, WireCursor, WireValue, split_sections,
 };
+use sf_protocol::{WireSection, WireShape};
 
 #[derive(Debug, PartialEq, Eq, WireShape, WireSection)]
 #[wire(key = "sample")]

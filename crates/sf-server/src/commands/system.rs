@@ -1,13 +1,14 @@
 use sf_domain::{GameError, Session};
-use sf_protocol::{
-    command::CommandArguments,
-    constants::{PREREGISTER_END, PREREGISTER_START, SERVER_VERSION, TIMEZONE},
-    wire::Response,
+use sf_protocol::command::CommandArguments;
+use sf_protocol::constants::{
+    PREREGISTER_END, PREREGISTER_START, SERVER_VERSION, TIMEZONE,
 };
+use sf_protocol::wire::Response;
 use sf_store::random_session_token;
 
 use super::{ArgsExt, HandlerOutput, map_store_error};
-use crate::{state::AppState, util::now_unix};
+use crate::state::AppState;
+use crate::util::now_unix;
 
 pub async fn get_server_version(
     state: &AppState,

@@ -1,6 +1,9 @@
-use std::{path::PathBuf, sync::Arc};
+use std::path::PathBuf;
+use std::sync::Arc;
 
-use axum::{extract::Request, response::Redirect, routing::get};
+use axum::extract::Request;
+use axum::response::Redirect;
+use axum::routing::get;
 use clap::Parser;
 use sf_protocol::constants::DEFAULT_CRYPTO_ID;
 use tracing::{debug, info, warn};

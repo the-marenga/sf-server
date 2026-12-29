@@ -58,13 +58,11 @@ mod tests {
     use crate::config::Config;
     use crate::state::AppState;
     use sf_domain::ItemInstanceData;
-    use sf_protocol::{
-        constants::{
-            DEFAULT_CRYPTO_ID, DEFAULT_CRYPTO_KEY, DEFAULT_SESSION_ID,
-        },
-        crypto::{HASH_CONST, sha1_hash},
-        wire::split_sections,
+    use sf_protocol::constants::{
+        DEFAULT_CRYPTO_ID, DEFAULT_CRYPTO_KEY, DEFAULT_SESSION_ID,
     };
+    use sf_protocol::crypto::{HASH_CONST, sha1_hash};
+    use sf_protocol::wire::split_sections;
 
     #[tokio::test]
     async fn shop_equip_companion_and_sell_flow() {
@@ -442,13 +440,11 @@ mod tests {
 
     async fn create_and_login(state: &AppState, name: &str) -> Session {
         use crate::commands::dispatch;
-        use sf_protocol::{
-            constants::{
-                DEFAULT_CRYPTO_ID, DEFAULT_CRYPTO_KEY, DEFAULT_SESSION_ID,
-            },
-            crypto::{HASH_CONST, sha1_hash},
-            wire::split_sections,
+        use sf_protocol::constants::{
+            DEFAULT_CRYPTO_ID, DEFAULT_CRYPTO_KEY, DEFAULT_SESSION_ID,
         };
+        use sf_protocol::crypto::{HASH_CONST, sha1_hash};
+        use sf_protocol::wire::split_sections;
         let unauth = Session {
             player_id: -1,
             world_id: state.world_id,
