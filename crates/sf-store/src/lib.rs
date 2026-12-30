@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::fmt;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -62,111 +61,29 @@ pub struct Store {
     conn: Arc<Mutex<Connection>>,
 }
 
-const MIGRATIONS: &[(i64, &str, &str)] = &[
-    (1, "init", include_str!("../migrations/0001_init.sql")),
-    (2, "items", include_str!("../migrations/0002_items.sql")),
-    (3, "arena", include_str!("../migrations/0003_arena.sql")),
-    (
-        4,
-        "arena rotation",
-        include_str!("../migrations/0004_arena_rotation.sql"),
-    ),
-    (
-        5,
-        "remove arena bots",
-        include_str!("../migrations/0005_remove_arena_bots.sql"),
-    ),
-    (
-        6,
-        "reset arena rosters",
-        include_str!("../migrations/0006_reset_arena_rosters.sql"),
-    ),
-    (
-        7,
-        "item movement",
-        include_str!("../migrations/0007_item_movement.sql"),
-    ),
-    (
-        8,
-        "smithing potions",
-        include_str!("../migrations/0008_smithing_potions.sql"),
-    ),
-    (
-        9,
-        "reseed shops",
-        include_str!("../migrations/0009_reseed_shops.sql"),
-    ),
-    (
-        10,
-        "fix item models",
-        include_str!("../migrations/0010_fix_item_models.sql"),
-    ),
-    (
-        11,
-        "quest lifecycle",
-        include_str!("../migrations/0011_quest_lifecycle.sql"),
-    ),
-    (
-        12,
-        "reseed catalog shops",
-        include_str!("../migrations/0012_reseed_catalog_shops.sql"),
-    ),
-    (
-        13,
-        "reseed common shops",
-        include_str!("../migrations/0013_reseed_common_shops.sql"),
-    ),
-    (
-        14,
-        "reseed rolled shops",
-        include_str!("../migrations/0014_reseed_rolled_shops.sql"),
-    ),
-    (
-        15,
-        "reseed shops after swap fix",
-        include_str!("../migrations/0015_reseed_shops_after_swap_fix.sql"),
-    ),
-    (
-        16,
-        "reseed priced shops",
-        include_str!("../migrations/0016_reseed_priced_shops.sql"),
-    ),
-    (
-        17,
-        "reseed potion ratio",
-        include_str!("../migrations/0017_reseed_potion_ratio.sql"),
-    ),
-];
+// Append new migrations in order; index + 1 is the schema version.
+const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_init.sql")];
 
 fn run_migrations(conn: &mut Connection) -> Result<(), StoreError> {
-    conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS _sqlx_migrations (
-            version BIGINT PRIMARY KEY,
-            description TEXT NOT NULL,
-            installed_on TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            success BOOLEAN NOT NULL,
-            checksum BLOB NOT NULL,
-            execution_time BIGINT NOT NULL
-        )",
-    )?;
-    let mut stmt =
-        conn.prepare("SELECT version FROM _sqlx_migrations WHERE success = 1")?;
-    let applied = stmt
-        .query_map([], |row| row.get::<_, i64>(0))?
-        .collect::<Result<HashSet<_>, _>>()?;
-    drop(stmt);
-    for &(version, description, sql) in MIGRATIONS {
-        if applied.contains(&version) {
+    let current: i64 =
+        conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    let latest = i64::try_from(MIGRATIONS.len())
+        .map_err(|_| StoreError::Other("too many migrations".to_string()))?;
+    if current > latest {
+        return Err(StoreError::Other(format!(
+            "database schema version {current} is newer than supported version {latest}"
+        )));
+    }
+    for (index, sql) in MIGRATIONS.iter().enumerate() {
+        let version = i64::try_from(index + 1).map_err(|_| {
+            StoreError::Other("too many migrations".to_string())
+        })?;
+        if version <= current {
             continue;
         }
         let tx = conn.transaction()?;
         tx.execute_batch(sql)?;
-        tx.execute(
-            "INSERT INTO _sqlx_migrations
-             (version, description, success, checksum, execution_time)
-             VALUES (?, ?, 1, ?, 0)",
-            params![version, description, Vec::<u8>::new()],
-        )?;
+        tx.pragma_update(None, "user_version", version)?;
         tx.commit()?;
     }
     Ok(())

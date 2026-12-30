@@ -660,3 +660,26 @@ async fn buying_into_occupied_equipment_moves_old_item_to_bag_and_rerolls_shop()
             && item.model_id == third.model_id
     }));
 }
+
+#[tokio::test]
+async fn migrations_are_tracked_and_not_replayed() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("test.db");
+    let store = Store::connect(&db).await.unwrap();
+    let world_id = store.ensure_world("", "Test").await.unwrap();
+    drop(store);
+
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    let version: i64 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 1);
+    drop(conn);
+
+    let store = Store::connect(&db).await.unwrap();
+    assert_eq!(store.ensure_world("", "Test").await.unwrap(), world_id);
+    assert_eq!(
+        store.list_worlds().await.unwrap(),
+        vec![(world_id, "".to_string())]
+    );
+}
