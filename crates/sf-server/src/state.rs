@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use reqwest::Client;
 use sf_store::Store;
 use tokio::sync::RwLock;
 
@@ -12,13 +11,14 @@ use crate::poll::PollCache;
 pub struct AppState {
     pub store: Store,
     pub config: Config,
-    pub http: Client,
+    pub http: ureq::Agent,
     pub world_id: i64,
     pub poll_cache: PollCache,
     upstream_cache: RwLock<HashMap<String, (Instant, String)>>,
 }
 
 impl AppState {
+    #[allow(deprecated)]
     pub async fn new(
         config: Config,
     ) -> Result<Arc<Self>, Box<dyn std::error::Error + Send + Sync>> {
@@ -26,7 +26,11 @@ impl AppState {
         let world_id = store
             .ensure_world(&config.world_ident, &config.world_name)
             .await?;
-        let http = Client::builder().user_agent("sf-server/0.1").build()?;
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let http: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(30)))
+            .build()
+            .into();
         Ok(Arc::new(Self {
             store,
             config,
@@ -41,15 +45,28 @@ impl AppState {
         &self,
         url: &str,
         ttl: Duration,
-    ) -> Result<String, reqwest::Error> {
+    ) -> Result<String, String> {
         if let Some((at, text)) =
             self.upstream_cache.read().await.get(url).cloned()
             && at.elapsed() < ttl
         {
             return Ok(text);
         }
-        let resp = self.http.get(url).send().await?.error_for_status()?;
-        let text = resp.text().await?;
+        let agent = self.http.clone();
+        let url_owned = url.to_string();
+        let text =
+            tokio::task::spawn_blocking(move || -> Result<String, String> {
+                let mut response = agent
+                    .get(&url_owned)
+                    .call()
+                    .map_err(|error| error.to_string())?;
+                response
+                    .body_mut()
+                    .read_to_string()
+                    .map_err(|error| error.to_string())
+            })
+            .await
+            .map_err(|error| error.to_string())??;
         self.upstream_cache
             .write()
             .await

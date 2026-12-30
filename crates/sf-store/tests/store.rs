@@ -18,6 +18,13 @@ fn portrait() -> Portrait {
     }
 }
 
+fn exec(db: &std::path::Path, sql: &str, params: impl rusqlite::Params) {
+    rusqlite::Connection::open(db)
+        .unwrap()
+        .execute(sql, params)
+        .unwrap();
+}
+
 #[tokio::test]
 async fn create_login_snapshot_and_quest_flow() {
     let dir = tempfile::tempdir().unwrap();
@@ -151,15 +158,12 @@ async fn quest_lifecycle_transitions_skip_inventory_and_daily_reset() {
 
     // Fill the backpack so item rewards have nowhere to go.
     for slot in 0..sf_data::BAG_SLOTS {
-        sqlx::query(
+        exec(
+            &db,
             "INSERT INTO character_items (character_id, container, slot, item_type)
-             VALUES (?, 'bag', ?, 3)",
-        )
-        .bind(id)
-        .bind(slot)
-        .execute(store.pool())
-        .await
-        .unwrap();
+             VALUES (?1, 'bag', ?2, 3)",
+            rusqlite::params![id, slot],
+        );
     }
 
     let before = store.load_poll_snapshot(id).await.unwrap();
@@ -259,11 +263,11 @@ async fn quest_lifecycle_transitions_skip_inventory_and_daily_reset() {
     );
 
     // Missing skips fail without changing the active quest.
-    sqlx::query("UPDATE taverns SET quicksand = 0 WHERE character_id = ?")
-        .bind(id)
-        .execute(store.pool())
-        .await
-        .unwrap();
+    exec(
+        &db,
+        "UPDATE taverns SET quicksand = 0 WHERE character_id = ?1",
+        rusqlite::params![id],
+    );
     store
         .start_quest_with_overwrite(id, 1, true, now + 20)
         .await
@@ -283,11 +287,11 @@ async fn quest_lifecycle_transitions_skip_inventory_and_daily_reset() {
     );
     store.stop_quest(id).await.unwrap();
 
-    sqlx::query("UPDATE characters SET mushrooms = 0 WHERE id = ?")
-        .bind(id)
-        .execute(store.pool())
-        .await
-        .unwrap();
+    exec(
+        &db,
+        "UPDATE characters SET mushrooms = 0 WHERE id = ?1",
+        rusqlite::params![id],
+    );
     store
         .start_quest_with_overwrite(id, 2, true, now + 30)
         .await
@@ -302,11 +306,11 @@ async fn quest_lifecycle_transitions_skip_inventory_and_daily_reset() {
     store.stop_quest(id).await.unwrap();
 
     // Not enough thirst for adventure rejects starting without consuming.
-    sqlx::query("UPDATE taverns SET tfa = 1 WHERE character_id = ?")
-        .bind(id)
-        .execute(store.pool())
-        .await
-        .unwrap();
+    exec(
+        &db,
+        "UPDATE taverns SET tfa = 1 WHERE character_id = ?1",
+        rusqlite::params![id],
+    );
     assert!(matches!(
         store
             .start_quest_with_overwrite(id, 1, true, now + 40)
@@ -316,14 +320,12 @@ async fn quest_lifecycle_transitions_skip_inventory_and_daily_reset() {
     assert_eq!(store.load_poll_snapshot(id).await.unwrap().activity.typ, 0);
 
     // Daily reset restores thirst and beer count once per local day.
-    sqlx::query(
+    exec(
+        &db,
         "UPDATE taverns SET tfa = 123, beer_drunk = 5, day = '2000-01-01'
-         WHERE character_id = ?",
-    )
-    .bind(id)
-    .execute(store.pool())
-    .await
-    .unwrap();
+         WHERE character_id = ?1",
+        rusqlite::params![id],
+    );
     store.refresh_tavern_daily(id, now + 86_400).await.unwrap();
     let refreshed = store.load_poll_snapshot(id).await.unwrap();
     assert_eq!(refreshed.tavern.tfa, sf_data::STARTING_TFA);
@@ -360,12 +362,11 @@ async fn mount_scales_quest_time_and_expires() {
         .finish_quest(id, mounted.activity.busy_until)
         .await
         .unwrap();
-    sqlx::query("UPDATE characters SET mount_end = ? WHERE id = ?")
-        .bind(now - 1)
-        .bind(id)
-        .execute(store.pool())
-        .await
-        .unwrap();
+    exec(
+        &db,
+        "UPDATE characters SET mount_end = ?1 WHERE id = ?2",
+        rusqlite::params![now - 1, id],
+    );
     let next = store.load_poll_snapshot(id).await.unwrap();
     let next_len = next.quests[1].length;
     store
@@ -492,18 +493,16 @@ async fn high_level_shops_use_common_localized_models() {
         .unwrap()
         .unwrap()
         .id;
-    sqlx::query("UPDATE characters SET level = 200 WHERE id = ?")
-        .bind(id)
-        .execute(store.pool())
-        .await
-        .unwrap();
-    sqlx::query(
-        "DELETE FROM character_items WHERE character_id = ? AND container IN ('shop_weapon', 'shop_magic')",
-    )
-    .bind(id)
-    .execute(store.pool())
-    .await
-    .unwrap();
+    exec(
+        &db,
+        "UPDATE characters SET level = 200 WHERE id = ?1",
+        rusqlite::params![id],
+    );
+    exec(
+        &db,
+        "DELETE FROM character_items WHERE character_id = ?1 AND container IN ('shop_weapon', 'shop_magic')",
+        rusqlite::params![id],
+    );
     store.ensure_shops(id).await.unwrap();
     let snapshot = store.load_poll_snapshot(id).await.unwrap();
     let shop_items: Vec<_> = snapshot
@@ -569,11 +568,11 @@ async fn buying_into_occupied_equipment_moves_old_item_to_bag_and_rerolls_shop()
         .unwrap()
         .id;
     store.ensure_shops(id).await.unwrap();
-    sqlx::query("UPDATE characters SET silver = 1000000 WHERE id = ?")
-        .bind(id)
-        .execute(store.pool())
-        .await
-        .unwrap();
+    exec(
+        &db,
+        "UPDATE characters SET silver = 1000000 WHERE id = ?1",
+        rusqlite::params![id],
+    );
 
     let buy = |item: &sf_domain::ItemInstanceData,
                to_place: i64,
@@ -633,16 +632,13 @@ async fn buying_into_occupied_equipment_moves_old_item_to_bag_and_rerolls_shop()
 
     // If making room for the displaced item is impossible, reject cleanly.
     for slot in 1..sf_data::BAG_SLOTS {
-        sqlx::query(
+        exec(
+            &db,
             "INSERT INTO character_items
              (character_id, container, slot, item_type, model_id)
-             VALUES (?, 'bag', ?, 3, 2)",
-        )
-        .bind(id)
-        .bind(slot)
-        .execute(store.pool())
-        .await
-        .unwrap();
+             VALUES (?1, 'bag', ?2, 3, 2)",
+            rusqlite::params![id, slot],
+        );
     }
     let snapshot = store.load_poll_snapshot(id).await.unwrap();
     let third = snapshot

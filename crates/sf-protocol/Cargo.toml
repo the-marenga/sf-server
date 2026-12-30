@@ -6,5 +6,5 @@ edition.workspace = true
 [dependencies]
 base64.workspace = true
 libaes.workspace = true
-sha1.workspace = true
+ring.workspace = true
 sf-protocol-macros = { path = "../sf-protocol-macros" }
