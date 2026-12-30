@@ -7,12 +7,12 @@ const CRYPTO_IV: &str = "jXT#/vz]3]5X7Jl\\";
 
 /// Hashes a value with SHA-1, as required by the game servers.
 pub fn sha1_hash(val: &str) -> String {
-    use sha1::{Digest, Sha1};
-    let mut hasher = Sha1::new();
-    hasher.update(val.as_bytes());
-    let hash = hasher.finalize();
-    let mut result = String::with_capacity(hash.len() * 2);
-    for byte in &hash {
+    let hash = ring::digest::digest(
+        &ring::digest::SHA1_FOR_LEGACY_USE_ONLY,
+        val.as_bytes(),
+    );
+    let mut result = String::with_capacity(hash.as_ref().len() * 2);
+    for byte in hash.as_ref() {
         let _ = write!(result, "{byte:02x}");
     }
     result

@@ -1,10 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::body::Body;
-use axum::extract::{Query, State};
-use axum::http::header::CONTENT_TYPE;
-use axum::response::Response as AxumResponse;
 use base64::Engine;
 use sf_domain::{GameError, Session};
 use sf_protocol::command::CommandArguments;
@@ -15,19 +11,16 @@ use sf_protocol::crypto::decrypt_server_request;
 use sf_protocol::wire::error_response;
 
 use crate::commands;
+use crate::http::HttpResponse;
 use crate::state::AppState;
 
-fn text_response(body: String) -> AxumResponse {
-    AxumResponse::builder()
-        .status(200)
-        .header(CONTENT_TYPE, "text/plain; charset=UTF-8")
-        .body(Body::from(body))
-        .expect("valid response")
+fn text_response(body: String) -> HttpResponse {
+    HttpResponse::text(body)
 }
 
-fn error_http(error: GameError) -> AxumResponse {
+fn error_http(error: GameError) -> HttpResponse {
     if matches!(error, GameError::Internal) {
-        tracing::error!("internal game error");
+        log::error!("internal game error");
     }
     text_response(error_response(&error.protocol_message()))
 }
@@ -54,7 +47,7 @@ async fn resolve_session(
         Ok(Some(session)) => Ok(session),
         Ok(None) => Err(GameError::InvalidAuth),
         Err(error) => {
-            tracing::error!("session lookup failed: {error}");
+            log::error!("session lookup failed: {error}");
             Err(GameError::Internal)
         }
     }
@@ -70,18 +63,16 @@ fn decode_command_args(encoded: &str) -> Result<String, GameError> {
             base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(encoded)
         })
         .map_err(|error| {
-            tracing::error!("Error while decoding command_args: {error:?}");
+            log::error!("Error while decoding command_args: {error:?}");
             GameError::BadRequest
         })?;
     String::from_utf8(bytes).map_err(|error| {
-        tracing::error!(
-            "Error while converting command_args to UTF-8: {error:?}"
-        );
+        log::error!("Error while converting command_args to UTF-8: {error:?}");
         GameError::BadRequest
     })
 }
 
-async fn finish(result: Result<String, GameError>) -> AxumResponse {
+fn finish(result: Result<String, GameError>) -> HttpResponse {
     match result {
         Ok(body) => text_response(body),
         Err(error) => error_http(error),
@@ -89,9 +80,9 @@ async fn finish(result: Result<String, GameError>) -> AxumResponse {
 }
 
 pub async fn handle_cmd(
-    State(state): State<Arc<AppState>>,
-    Query(params): Query<HashMap<String, String>>,
-) -> AxumResponse {
+    state: &Arc<AppState>,
+    params: &HashMap<String, String>,
+) -> HttpResponse {
     let result = async {
         let name = params
             .get("req")
@@ -101,18 +92,18 @@ pub async fn handle_cmd(
             params.get("sid").map_or(DEFAULT_CRYPTO_ID, String::as_str);
         let encoded = params.get("params").map(String::as_str).unwrap_or("");
         let command_args = decode_command_args(encoded)?;
-        let session = resolve_session(&state, crypto_id).await?;
+        let session = resolve_session(state, crypto_id).await?;
         let args = CommandArguments(command_args.split('/').collect());
-        commands::dispatch(&state, session, name, args).await
+        commands::dispatch(state, session, name, args).await
     }
     .await;
-    finish(result).await
+    finish(result)
 }
 
 pub async fn handle_req(
-    State(state): State<Arc<AppState>>,
-    Query(params): Query<HashMap<String, String>>,
-) -> AxumResponse {
+    state: &Arc<AppState>,
+    params: &HashMap<String, String>,
+) -> HttpResponse {
     let result = async {
         let request = params
             .get("req")
@@ -125,7 +116,7 @@ pub async fn handle_req(
         if encrypted.is_empty() {
             return Err(GameError::BadRequest);
         }
-        let session = resolve_session(&state, crypto_id).await?;
+        let session = resolve_session(state, crypto_id).await?;
         let decrypted = decrypt_server_request(encrypted, &session.crypto_key)
             .map_err(|_| GameError::BadRequest)?;
         let (request_session_id, rest) =
@@ -137,10 +128,10 @@ pub async fn handle_req(
         let (command_name, command_args) =
             rest.split_once(':').ok_or(GameError::BadRequest)?;
         let args = CommandArguments(command_args.split('/').collect());
-        commands::dispatch(&state, session, command_name, args).await
+        commands::dispatch(state, session, command_name, args).await
     }
     .await;
-    finish(result).await
+    finish(result)
 }
 
 #[cfg(test)]
@@ -149,11 +140,8 @@ mod tests {
     use crate::test_support::test_config;
     use sf_protocol::crypto::encrypt_server_request;
 
-    async fn body_text(resp: AxumResponse) -> String {
-        let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
-            .await
-            .unwrap();
-        String::from_utf8_lossy(&bytes).to_string()
+    fn body_text(resp: HttpResponse) -> String {
+        String::from_utf8_lossy(&resp.body).to_string()
     }
 
     #[tokio::test]
@@ -167,9 +155,8 @@ mod tests {
         let req_value = format!("{DEFAULT_CRYPTO_ID}{encrypted}");
         let params = HashMap::from([("req".to_string(), req_value)]);
         let response =
-            handle_req(State(std::sync::Arc::clone(&state)), Query(params))
-                .await;
-        let body = body_text(response).await;
+            handle_req(&std::sync::Arc::clone(&state), &params).await;
+        let body = body_text(response);
         assert!(body.contains("serverversion:2026"), "{body}");
 
         let bad_plain = "bad|getserverversion:|";
@@ -178,9 +165,8 @@ mod tests {
         let bad_value = format!("{DEFAULT_CRYPTO_ID}{bad_encrypted}");
         let bad_params = HashMap::from([("req".to_string(), bad_value)]);
         let response =
-            handle_req(State(std::sync::Arc::clone(&state)), Query(bad_params))
-                .await;
-        let body = body_text(response).await;
+            handle_req(&std::sync::Arc::clone(&state), &bad_params).await;
+        let body = body_text(response);
         assert_eq!(body, "error:command requires valid session");
     }
 }

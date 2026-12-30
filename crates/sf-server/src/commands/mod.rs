@@ -74,7 +74,7 @@ pub fn map_store_error(error: StoreError) -> GameError {
         StoreError::Game(error) => error,
         StoreError::NotFound => GameError::InvalidAuth,
         other => {
-            tracing::error!("internal store error: {other}");
+            log::error!("internal store error: {other}");
             GameError::Internal
         }
     }
@@ -192,7 +192,7 @@ pub async fn dispatch(
         return Err(GameError::InvalidAuth);
     }
     if name != "Poll" {
-        tracing::debug!(command = name, "received command");
+        log::debug!("received command: {name}");
     }
     let command = Command::parse(name)?;
     let mut output = match command {

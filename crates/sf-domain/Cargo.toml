@@ -5,4 +5,3 @@ edition.workspace = true
 
 [dependencies]
 sf-data = { path = "../sf-data" }
-thiserror.workspace = true

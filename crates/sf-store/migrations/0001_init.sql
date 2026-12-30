@@ -24,10 +24,16 @@ CREATE TABLE characters (
     tutorial_status INTEGER NOT NULL DEFAULT 0,
     crypto_key TEXT NOT NULL,
     created_at INTEGER NOT NULL,
+    is_bot INTEGER NOT NULL DEFAULT 0,
+    metal INTEGER NOT NULL DEFAULT 0,
+    arcane INTEGER NOT NULL DEFAULT 0,
     UNIQUE(world_id, name)
 );
-CREATE INDEX characters_world_name ON characters(world_id, name COLLATE NOCASE);
-CREATE INDEX characters_hof ON characters(world_id, honor DESC, id ASC);
+
+CREATE INDEX characters_world_name
+    ON characters(world_id, name COLLATE NOCASE);
+CREATE INDEX characters_hof
+    ON characters(world_id, honor DESC, id ASC);
 
 CREATE TABLE character_attributes (
     character_id INTEGER PRIMARY KEY NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
@@ -90,7 +96,8 @@ CREATE TABLE taverns (
     beer_drunk INTEGER NOT NULL DEFAULT 0,
     quicksand INTEGER NOT NULL DEFAULT 60,
     dice_games_remaining INTEGER NOT NULL DEFAULT 10,
-    dice_next_free INTEGER NOT NULL DEFAULT 0
+    dice_next_free INTEGER NOT NULL DEFAULT 0,
+    day TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE expeditions (
@@ -101,6 +108,7 @@ CREATE TABLE expeditions (
     location_1 INTEGER NOT NULL,
     location_2 INTEGER NOT NULL
 );
+
 CREATE INDEX expeditions_character ON expeditions(character_id);
 
 CREATE TABLE active_expeditions (
@@ -130,11 +138,73 @@ CREATE TABLE active_expeditions (
     reward4_amount INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE character_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    container TEXT NOT NULL,
+    slot INTEGER NOT NULL,
+    item_type INTEGER NOT NULL DEFAULT 0,
+    gem_type INTEGER NOT NULL DEFAULT 0,
+    enchantment INTEGER NOT NULL DEFAULT 0,
+    model_id INTEGER NOT NULL DEFAULT 0,
+    effect_value INTEGER NOT NULL DEFAULT 0,
+    value1 INTEGER NOT NULL DEFAULT 0,
+    value2 INTEGER NOT NULL DEFAULT 0,
+    atr_typ1 INTEGER NOT NULL DEFAULT 0,
+    atr_val1 INTEGER NOT NULL DEFAULT 0,
+    atr_typ2 INTEGER NOT NULL DEFAULT 0,
+    atr_val2 INTEGER NOT NULL DEFAULT 0,
+    atr_typ3 INTEGER NOT NULL DEFAULT 0,
+    atr_val3 INTEGER NOT NULL DEFAULT 0,
+    silver INTEGER NOT NULL DEFAULT 0,
+    mushrooms INTEGER NOT NULL DEFAULT 0,
+    upgrade_count INTEGER NOT NULL DEFAULT 0,
+    gem_power INTEGER NOT NULL DEFAULT 0,
+    quality INTEGER NOT NULL DEFAULT 0,
+    is_washed INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(character_id, container, slot)
+);
+
+CREATE INDEX character_items_character ON character_items(character_id);
+
+CREATE TABLE active_potions (
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    slot INTEGER NOT NULL CHECK(slot >= 0 AND slot < 3),
+    raw_type INTEGER NOT NULL,
+    expires INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(character_id, slot)
+);
+
+CREATE TABLE arenas (
+    character_id INTEGER PRIMARY KEY NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    next_free_fight INTEGER NOT NULL DEFAULT 0,
+    fights_for_xp INTEGER NOT NULL DEFAULT 0,
+    enemy1 INTEGER NOT NULL DEFAULT 0,
+    enemy2 INTEGER NOT NULL DEFAULT 0,
+    enemy3 INTEGER NOT NULL DEFAULT 0,
+    enemy_day TEXT NOT NULL DEFAULT '',
+    enemy_pending INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE settings (
     character_id INTEGER PRIMARY KEY NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
     lang TEXT NOT NULL DEFAULT 'en',
     quest_pref TEXT NOT NULL DEFAULT 'a'
 );
+
+CREATE TABLE sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+    world_id INTEGER NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
+    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    session_id TEXT NOT NULL UNIQUE,
+    crypto_id TEXT NOT NULL UNIQUE,
+    login_count INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+
+CREATE INDEX sessions_character ON sessions(character_id);
+CREATE INDEX sessions_crypto ON sessions(world_id, crypto_id);
 
 CREATE TABLE guilds (
     id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
@@ -154,17 +224,5 @@ CREATE TABLE guild_members (
     joined_at INTEGER NOT NULL DEFAULT 0,
     last_active_at INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX guild_members_guild ON guild_members(guild_id);
 
-CREATE TABLE sessions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-    world_id INTEGER NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
-    character_id INTEGER NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
-    session_id TEXT NOT NULL UNIQUE,
-    crypto_id TEXT NOT NULL UNIQUE,
-    login_count INTEGER NOT NULL DEFAULT 1,
-    created_at INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL
-);
-CREATE INDEX sessions_crypto ON sessions(world_id, crypto_id);
-CREATE INDEX sessions_character ON sessions(character_id);
+CREATE INDEX guild_members_guild ON guild_members(guild_id);

@@ -1,45 +1,61 @@
 pub mod combat;
 
+use std::fmt;
+
 use sf_data::xp_for_next_level;
-use thiserror::Error;
 
 pub use sf_data::Portrait;
 
-#[derive(Debug, Error)]
+#[derive(Debug)]
 pub enum GameError {
-    #[error("name is not available")]
     InvalidName,
-    #[error("character exists")]
     CharacterExists,
-    #[error("bad request")]
     BadRequest,
-    #[error("wrong pass")]
     WrongPassword,
-    #[error("command requires valid session")]
     InvalidAuth,
-    #[error("unknown request: {0}")]
     UnknownRequest(Box<str>),
-    #[error("command missing argument: {0}")]
     MissingArgument(&'static str),
-    #[error("need more gold")]
     NotEnoughMoney,
-    #[error("need more coins")]
     NotEnoughCoins,
-    #[error("still busy")]
     StillBusy,
-    #[error("you are not working")]
     NotWorking,
-    #[error("adventure still running")]
     AdventureStillRunning,
-    #[error("you are not on an adventure")]
     NotOnQuest,
-    #[error("need more adventurelust")]
     NotEnoughAdventure,
-    #[error("your backpack is full")]
     InventoryFull,
-    #[error("internal server error")]
     Internal,
 }
+
+impl fmt::Display for GameError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidName => f.write_str("name is not available"),
+            Self::CharacterExists => f.write_str("character exists"),
+            Self::BadRequest => f.write_str("bad request"),
+            Self::WrongPassword => f.write_str("wrong pass"),
+            Self::InvalidAuth => f.write_str("command requires valid session"),
+            Self::UnknownRequest(request) => {
+                write!(f, "unknown request: {request}")
+            }
+            Self::MissingArgument(argument) => {
+                write!(f, "command missing argument: {argument}")
+            }
+            Self::NotEnoughMoney => f.write_str("need more gold"),
+            Self::NotEnoughCoins => f.write_str("need more coins"),
+            Self::StillBusy => f.write_str("still busy"),
+            Self::NotWorking => f.write_str("you are not working"),
+            Self::AdventureStillRunning => {
+                f.write_str("adventure still running")
+            }
+            Self::NotOnQuest => f.write_str("you are not on an adventure"),
+            Self::NotEnoughAdventure => f.write_str("need more adventurelust"),
+            Self::InventoryFull => f.write_str("your backpack is full"),
+            Self::Internal => f.write_str("internal server error"),
+        }
+    }
+}
+
+impl std::error::Error for GameError {}
 
 impl GameError {
     pub fn protocol_message(&self) -> String {

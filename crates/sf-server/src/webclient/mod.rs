@@ -1,32 +1,23 @@
+use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::{Request, State};
-use axum::http::{StatusCode, header};
-use axum::response::{Html, IntoResponse, Response};
-use serde_json::json;
+use hyper::StatusCode;
 
+use crate::http::HttpResponse;
 use crate::state::AppState;
 
 const INDEX_HTML: &str = include_str!("index.html");
 const SHIM_JS: &str = include_str!("shim.js");
 
-pub async fn index() -> Html<&'static str> {
-    Html(INDEX_HTML)
+pub fn index() -> HttpResponse {
+    HttpResponse::html(INDEX_HTML)
 }
 
-pub async fn shim() -> impl IntoResponse {
-    (
-        [(
-            header::CONTENT_TYPE,
-            "application/javascript; charset=utf-8",
-        )],
-        SHIM_JS,
-    )
+pub fn shim() -> HttpResponse {
+    HttpResponse::javascript(SHIM_JS)
 }
 
-pub async fn build_json(
-    State(state): State<std::sync::Arc<AppState>>,
-) -> Result<Response, StatusCode> {
+pub async fn build_json(state: &Arc<AppState>) -> HttpResponse {
     match state
         .fetch_cached(
             &state.config.build_manifest_url,
@@ -34,48 +25,45 @@ pub async fn build_json(
         )
         .await
     {
-        Ok(body) => Ok(([(header::CONTENT_TYPE, "application/json")], body)
-            .into_response()),
+        Ok(body) => HttpResponse::json(body),
         Err(error) => {
-            tracing::error!("failed to fetch build manifest: {error}");
-            Err(StatusCode::BAD_GATEWAY)
+            log::error!("failed to fetch build manifest: {error}");
+            HttpResponse::plain(StatusCode::BAD_GATEWAY, "")
         }
     }
 }
 
-fn request_host(req: &Request) -> Option<String> {
-    req.uri()
-        .authority()
-        .map(|a| a.as_str().to_string())
-        .or_else(|| {
-            req.headers()
-                .get(header::HOST)
-                .and_then(|h| h.to_str().ok())
-                .map(str::to_string)
-        })
-}
-
 pub async fn config_json(
-    State(state): State<std::sync::Arc<AppState>>,
-    req: Request,
-) -> Result<Response, StatusCode> {
-    let text = state
+    state: &Arc<AppState>,
+    host: Option<String>,
+) -> HttpResponse {
+    let text = match state
         .fetch_cached(&state.config.config_json_url, Duration::from_secs(300))
         .await
-        .map_err(|error| {
-            tracing::error!("failed to fetch upstream config.json: {error}");
-            StatusCode::BAD_GATEWAY
-        })?;
-    let mut config: serde_json::Value =
-        serde_json::from_str(&text).map_err(|error| {
-            tracing::error!("failed to parse upstream config.json: {error}");
-            StatusCode::BAD_GATEWAY
-        })?;
-    let host = request_host(&req).ok_or(StatusCode::BAD_REQUEST)?;
-    let worlds = state.store.list_worlds().await.map_err(|error| {
-        tracing::error!("failed to list worlds: {error}");
-        StatusCode::INTERNAL_SERVER_ERROR
-    })?;
+    {
+        Ok(text) => text,
+        Err(error) => {
+            log::error!("failed to fetch upstream config.json: {error}");
+            return HttpResponse::plain(StatusCode::BAD_GATEWAY, "");
+        }
+    };
+    let mut config = match json::parse(&text) {
+        Ok(config) => config,
+        Err(error) => {
+            log::error!("failed to parse upstream config.json: {error}");
+            return HttpResponse::plain(StatusCode::BAD_GATEWAY, "");
+        }
+    };
+    let Some(host) = host else {
+        return HttpResponse::plain(StatusCode::BAD_REQUEST, "");
+    };
+    let worlds = match state.store.list_worlds().await {
+        Ok(worlds) => worlds,
+        Err(error) => {
+            log::error!("failed to list worlds: {error}");
+            return HttpResponse::plain(StatusCode::INTERNAL_SERVER_ERROR, "");
+        }
+    };
     let servers: Vec<_> = worlds
         .into_iter()
         .map(|(id, ident)| {
@@ -84,17 +72,13 @@ pub async fn config_json(
             } else {
                 format!("{ident}.{host}")
             };
-            json!({
-                "i": id * 2,
-                "d": hostname,
-                "c": "fu",
-            })
+            let mut server = json::JsonValue::new_object();
+            server["i"] = json::JsonValue::from(id * 2);
+            server["d"] = json::JsonValue::from(hostname);
+            server["c"] = json::JsonValue::from("fu");
+            server
         })
         .collect();
-    config["servers"] = json!(servers);
-    Ok((
-        [(header::CONTENT_TYPE, "application/json")],
-        config.to_string(),
-    )
-        .into_response())
+    config["servers"] = json::JsonValue::Array(servers);
+    HttpResponse::json(config.dump())
 }
